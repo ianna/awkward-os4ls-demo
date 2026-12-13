@@ -65,5 +65,11 @@ The padding comparison counts unused slots; it does not claim measured speedups.
 
 Ianna Osborne and Tai Sakuma · OS4LS Track 1
 
+## Acknowledgements
+
+Thank you to [Lu Luque](https://www.lmluque.com/) for her demo suggestions and
+guidance. Learn more about her work in computational cancer biology and
+immuno-oncology on her [research and resources page](https://www.lmluque.com/resources.html).
+
 Demo code is distributed under the MIT license. Third-party packages and the
 external dataset retain their own licenses and terms.

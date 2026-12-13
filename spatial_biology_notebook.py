@@ -56,6 +56,10 @@ def _(mo):
     [Original study](https://www.nature.com/articles/s41586-019-1876-x).
     Original sample IDs are absent; we use one example coordinate field.
     Physical calibration is unverified: radii are dataset units, not micrometres.
+
+    **Acknowledgements:** Thank you to [Lu Luque](https://www.lmluque.com/)
+    for her demo suggestions and guidance.
+    [Research and resources](https://www.lmluque.com/resources.html).
     """)
 
 
