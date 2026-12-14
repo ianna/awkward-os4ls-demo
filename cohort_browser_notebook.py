@@ -9,16 +9,22 @@ def _():
     import marimo as mo
     import awkward as ak
     from cohort_browser import (DATA, load_metadata, nested_participant,
-                                availability_plot, load_preview, tissue_plot)
+                                availability_plot, load_preview, tissue_plot,
+                                build_neighbourhood_cohort, analyse_cohort,
+                                specimen_statistics, cohort_comparison_plot)
 
     return (
         DATA,
         ak,
+        analyse_cohort,
         availability_plot,
+        build_neighbourhood_cohort,
+        cohort_comparison_plot,
         load_metadata,
         load_preview,
         mo,
         nested_participant,
+        specimen_statistics,
         tissue_plot,
     )
 
@@ -33,7 +39,9 @@ def _(mo):
     `spatial_biology_notebook.py` is unchanged.
 
     **Layer 1:** participant → assayed specimen → registered assays/files.
-    **Layer 2:** measured proteins and morphology → ragged spatial neighbours.
+    **Layer 2:** patients → specimens → all loaded focal cells → ragged neighbours.
+    Awkward filters neighbours and reduces statistics within cells, specimens,
+    and patients. Pandas is used for source metadata and display tables only.
     Cross-assay links are specimen-level; this browser does not infer matching cells.
 
     Sources: [HTAN](https://data.humantumoratlas.org/explore),
@@ -54,12 +62,110 @@ def _(DATA, mo):
     Then rerun this cell. No credentials are required for these downloads.
     '''))
     ready = True
+    return (ready,)
 
 
 @app.cell
-def _(load_metadata):
+def _(load_metadata, mo, ready):
+    mo.stop(not ready)
     files, specimens, previews = load_metadata()
     return files, previews
+
+
+@app.cell
+def _(mo, previews):
+    comparison_tissues = mo.ui.multiselect([p['label'] for p in previews],
+        value=[p['label'] for p in previews],label="Tissue previews to compare")
+    cohort_radius = mo.ui.slider(10,250,step=10,value=50,show_value=True,
+        label="Shared neighbourhood radius (source centroid units)",debounce=False)
+    cohort_marker = mo.ui.dropdown(['CD3e','CD68'],value='CD3e',label="Neighbour protein")
+    cohort_threshold = mo.ui.slider(0,5000,step=100,value=500,show_value=True,
+        label="Marker-high threshold (raw intensity, illustrative)",debounce=False)
+    comparison_metric = mo.ui.dropdown(['n_neighbours','n_marker_high',
+        'fraction_marker_high','mean_neighbour_marker','nearest_marker_high'],
+        value='n_neighbours',label="Cell statistic to compare")
+    mo.vstack([mo.md("""## Awkward cohort analysis · compare loaded tissues
+
+    All loaded cells become focal cells. A shared radius and raw-intensity threshold
+    apply to every selected preview. Marker-high is an illustrative intensity filter,
+    **not a T-cell/macrophage annotation**. Intensities are not calibrated across tissues.
+    These first-row previews are spatially biased and truncate neighbourhoods:
+    comparisons demonstrate nested analysis, not biological cohort conclusions.
+    """),comparison_tissues,mo.hstack([cohort_radius,cohort_marker,cohort_threshold]),comparison_metric])
+    return (
+        cohort_marker,
+        cohort_radius,
+        cohort_threshold,
+        comparison_metric,
+        comparison_tissues,
+    )
+
+
+@app.cell
+def _(load_preview, previews):
+    measured_tissues = {p['label']:(p,load_preview(p)) for p in previews}
+    return (measured_tissues,)
+
+
+@app.cell
+def _(
+    build_neighbourhood_cohort,
+    cohort_radius,
+    comparison_tissues,
+    measured_tissues,
+    mo,
+):
+    mo.stop(not comparison_tissues.value,mo.md('Select at least one tissue preview.'))
+    neighbourhood_cohort = build_neighbourhood_cohort(
+        [measured_tissues[label] for label in comparison_tissues.value],cohort_radius.value)
+    return (neighbourhood_cohort,)
+
+
+@app.cell
+def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
+    analysed_cohort = analyse_cohort(neighbourhood_cohort,cohort_marker.value,cohort_threshold.value)
+    return (analysed_cohort,)
+
+
+@app.cell
+def _(
+    ak,
+    analysed_cohort,
+    cohort_comparison_plot,
+    comparison_metric,
+    mo,
+    specimen_statistics,
+):
+    specimen_report = specimen_statistics(analysed_cohort)
+    patient_report = ak.with_field(analysed_cohort.statistics,analysed_cohort.patient_id,'patient_id')
+    mo.vstack([
+        mo.md(f'**Actual nested array:** `{ak.type(analysed_cohort)}`\n\n'
+              f'**{len(analysed_cohort)} patients · '
+              f'{int(ak.sum(ak.num(analysed_cohort.specimens,axis=1)))} specimens · '
+              f'{int(ak.sum(ak.num(analysed_cohort.specimens.focal_cells,axis=2))):,} focal cells**. '
+              'No padding or cross-specimen neighbours. Cell IDs are scoped to their specimen.'),
+        mo.ui.plotly(cohort_comparison_plot(analysed_cohort,comparison_metric.value)),
+        mo.md('### Specimen statistics\nMeans first reduce neighbours within each focal cell, '
+              'then focal cells within each specimen. Empty neighbourhoods count as zero neighbours; '
+              'their marker means/fractions and nearest distances remain missing.'),
+        mo.ui.table(ak.to_dataframe(specimen_report).reset_index(drop=True),selection=None),
+        mo.md('### Patient statistics\nEach specimen receives equal weight within its patient; '
+              'cells are not treated as independent patients. The two public previews currently '
+              'cover one specimen per patient, so these patient summaries equal their specimen summaries.'),
+        mo.ui.table(ak.to_dataframe(patient_report).reset_index(drop=True),selection=None),
+        mo.accordion({'Awkward operations driving the analysis':mo.md("""```python
+    neighbours = cohort.specimens.focal_cells.neighbours
+    high = neighbours[neighbours[marker] >= threshold]
+    count = ak.num(neighbours, axis=-1)       # neighbours -> focal cells
+    nearest = ak.min(high.distance, axis=-1, mask_identity=True)
+    cell_mean = ak.mean(neighbours[marker], axis=-1, mask_identity=True)
+    specimen_mean = ak.mean(cell_mean, axis=-1, mask_identity=True)
+    patient_mean = ak.mean(specimen_mean, axis=-1, mask_identity=True)
+    ```
+    Only final reports are flattened for plotting. Missing values and nested boundaries
+    remain intact throughout filtering and reductions.
+    """)}),
+    ])
 
 
 @app.cell
@@ -136,23 +242,39 @@ def _(mo, previews, specimen):
 
 
 @app.cell
-def _(load_preview, mo, preview_info):
+def _(cohort_radius, comparison_tissues, load_preview, mo, preview_info):
     mo.stop(preview_info is None)
+    mo.stop(preview_info['label'] not in comparison_tissues.value,
+            mo.md('Select this tissue in the comparison above to inspect its nested records.'))
     cells = load_preview(preview_info)
     _ids = [str(v) for v in cells.CellID]
     focal_cell = mo.ui.dropdown(_ids,value=_ids[len(_ids)//2],searchable=True,label='Focal cell ID')
     marker = mo.ui.dropdown(['CD3e','CD68','Pan-CK','CD45','Area','Eccentricity'],value='CD3e',label='Protein / morphology colour')
-    radius = mo.ui.slider(10,250,step=10,value=50,show_value=True,label='Radius (source centroid units)',debounce=False)
     mo.vstack([mo.md(f'**{len(cells):,} measured cells loaded.** Protein intensities and morphology are measured '
                       'on these cells. Coordinates retain source centroid units; no micrometre calibration is assumed. '
                       'Drag/scroll to zoom, pan with the toolbar, double-click to reset.'),
-               mo.hstack([focal_cell,marker,radius])])
-    return cells, focal_cell, marker, radius
+               mo.hstack([focal_cell,marker]),
+               mo.md(f'Shared cohort radius: **{cohort_radius.value}**. Change it in the cohort controls above.')])
+    return cells, focal_cell, marker
 
 
 @app.cell
-def _(ak, cells, focal_cell, marker, mo, radius, tissue_plot):
-    detail_figure,neighbours=tissue_plot(cells,int(focal_cell.value),radius.value,marker.value)
+def _(
+    ak,
+    analysed_cohort,
+    cells,
+    cohort_radius,
+    focal_cell,
+    marker,
+    mo,
+    preview_info,
+    tissue_plot,
+):
+    _patient = analysed_cohort[analysed_cohort.patient_id == preview_info['participant_id']][0]
+    _specimen = _patient.specimens[_patient.specimens.specimen_id == preview_info['specimen_id']][0]
+    _focal = _specimen.focal_cells[_specimen.focal_cells.cell_id == int(focal_cell.value)][0]
+    detail_figure,neighbours=tissue_plot(cells,int(focal_cell.value),cohort_radius.value,marker.value,
+                                        cohort_neighbours=_focal.neighbours)
     mo.vstack([mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False}),
                mo.md(f'**Ragged neighbourhood:** `{ak.type(neighbours)}` · '
                      f'{int(ak.num(neighbours)[0])} loaded neighbours. '

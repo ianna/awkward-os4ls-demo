@@ -93,8 +93,16 @@ def tissue_neighbours(cells, cell_id, radius):
     return index, hits, ak.unflatten(records,[len(hits)])
 
 
-def tissue_plot(cells, cell_id, radius, marker):
-    index,hits,neighbours = tissue_neighbours(cells,cell_id,radius)
+def tissue_plot(cells, cell_id, radius, marker, cohort_neighbours=None):
+    if cohort_neighbours is None:
+        index,hits,neighbours = tissue_neighbours(cells,cell_id,radius)
+    else:
+        # Reuse the records calculated for the full nested cohort.
+        ids = cells.CellID.to_numpy()
+        index = int(np.flatnonzero(ids == cell_id)[0])
+        lookup = {int(v):i for i,v in enumerate(ids)}
+        hits = [lookup[int(v)] for v in ak.to_list(cohort_neighbours.cell_id)]
+        neighbours = ak.unflatten(cohort_neighbours,[len(hits)])
     x,y=cells.X_centroid,cells.Y_centroid
     fig=go.Figure(go.Scattergl(x=x,y=y,mode='markers',customdata=cells.CellID,
         marker={'size':5,'color':cells[marker],'colorscale':'Viridis','showscale':True,
@@ -112,3 +120,122 @@ def tissue_plot(cells, cell_id, radius, marker):
         xaxis_title='x (source centroid units)',yaxis_title='y (source centroid units)',
         yaxis={'scaleanchor':'x','scaleratio':1},legend={'orientation':'h','y':-.15})
     return fig,neighbours
+
+
+def build_neighbourhood_cohort(tissues, radius):
+    """Build patients -> specimens -> focal cells -> neighbours, without padding.
+
+    Only the per-specimen spatial searches use SciPy. All records and hierarchy
+    boundaries are constructed in Awkward; cells from different specimens never mix.
+    tissues is a sequence of (preview metadata, measured-cell DataFrame) pairs.
+    """
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError('Radius must be finite and positive')
+    if not tissues:
+        raise ValueError('Select at least one tissue')
+    tissues = sorted(tissues, key=lambda t:(t[0]['participant_id'],t[0]['specimen_id']))
+    specimen_ids = [info['specimen_id'] for info,_ in tissues]
+    if len(set(specimen_ids)) != len(specimen_ids):
+        raise ValueError('Each assayed specimen must occur exactly once')
+    focal_blocks, cell_counts, participant_ids = [], [], []
+    for info,cells in tissues:
+        xy = cells[['X_centroid','Y_centroid']].to_numpy(float)
+        ids = cells.CellID.to_numpy(dtype=np.int64)
+        if not np.isfinite(xy).all() or len(set(ids)) != len(ids):
+            raise ValueError('Finite coordinates and unique within-specimen cell IDs required')
+        # Query independently per tissue; remove self even when coordinates tie.
+        hits = ([sorted(j for j in row if j != i)
+                 for i,row in enumerate(cKDTree(xy).query_ball_point(xy,radius))]
+                if len(cells) else [])
+        counts = np.asarray([len(row) for row in hits],dtype=np.int64)
+        flat = np.asarray([j for row in hits for j in row],dtype=np.int64)
+        focal_indices = np.repeat(np.arange(len(cells)),counts)
+        records = ak.zip({
+            'cell_id':ids[flat],
+            'distance':np.linalg.norm(xy[flat]-xy[focal_indices],axis=1),
+            'CD3e':cells.CD3e.to_numpy(float)[flat],
+            'CD68':cells.CD68.to_numpy(float)[flat],
+            'area':cells.Area.to_numpy(float)[flat],
+        })
+        focal_blocks.append(ak.zip({
+            'cell_id':ids, 'x':xy[:,0], 'y':xy[:,1],
+            'CD3e':cells.CD3e.to_numpy(float), 'CD68':cells.CD68.to_numpy(float),
+            'area':cells.Area.to_numpy(float),
+            'neighbours':ak.unflatten(records,counts),
+        },depth_limit=1))
+        cell_counts.append(len(cells))
+        participant_ids.append(info['participant_id'])
+    focal_cells = ak.unflatten(ak.concatenate(focal_blocks),np.asarray(cell_counts,dtype=np.int64))
+    specimens = ak.zip({
+        'specimen_id':ak.Array(specimen_ids),
+        'file_id':ak.Array([info['file_id'] for info,_ in tissues]),
+        'focal_cells':focal_cells,
+    },depth_limit=1)
+    patients = list(dict.fromkeys(participant_ids))
+    specimen_counts = np.asarray([participant_ids.count(p) for p in patients],dtype=np.int64)
+    return ak.zip({'patient_id':ak.Array(patients),
+        'specimens':ak.unflatten(specimens,specimen_counts)},depth_limit=1)
+
+
+def analyse_cohort(cohort, marker='CD3e', threshold=500):
+    """Nested Awkward filtering/reductions; no flattening across tissue boundaries."""
+    if marker not in ('CD3e','CD68') or not np.isfinite(threshold):
+        raise ValueError('Choose CD3e/CD68 and a finite intensity threshold')
+    neighbours = cohort.specimens.focal_cells.neighbours
+    high = neighbours[neighbours[marker] >= threshold]
+    # P x variable S x variable C x variable N -> P x variable S x variable C.
+    count = ak.num(neighbours,axis=-1)
+    high_count = ak.num(high,axis=-1)
+    safe_count = ak.where(count > 0,count,1)
+    cell_stats = ak.zip({
+        'n_neighbours':count,
+        'n_marker_high':high_count,
+        'fraction_marker_high':ak.mask(high_count/safe_count,count>0),
+        'mean_neighbour_marker':ak.mean(neighbours[marker],axis=-1,mask_identity=True),
+        'nearest_marker_high':ak.min(high.distance,axis=-1,mask_identity=True),
+    })
+    cells = ak.with_field(cohort.specimens.focal_cells,cell_stats,'statistics')
+    # Reduce only focal cells: P x variable S. Empty specimens retain None means.
+    summaries = ak.zip({
+        'n_focal_cells':ak.num(cells.cell_id,axis=-1),
+        'n_empty_neighbourhoods':ak.sum(count==0,axis=-1),
+        'mean_n_neighbours':ak.mean(count,axis=-1,mask_identity=True),
+        'mean_fraction_marker_high':ak.mean(cell_stats.fraction_marker_high,axis=-1,mask_identity=True),
+        'mean_neighbour_marker':ak.mean(cell_stats.mean_neighbour_marker,axis=-1,mask_identity=True),
+        'n_without_marker_high':ak.sum(high_count==0,axis=-1),
+    })
+    specimens = ak.with_field(cohort.specimens,cells,'focal_cells')
+    specimens = ak.with_field(specimens,summaries,'statistics')
+    result = ak.with_field(cohort,specimens,'specimens')
+    # Each specimen has equal weight within a patient; do not pool its cells.
+    patient_stats = ak.zip({
+        'n_specimens':ak.num(specimens.specimen_id,axis=-1),
+        'mean_specimen_n_neighbours':ak.mean(summaries.mean_n_neighbours,axis=-1,mask_identity=True),
+        'mean_specimen_fraction_marker_high':ak.mean(summaries.mean_fraction_marker_high,axis=-1,mask_identity=True),
+    })
+    return ak.with_field(result,patient_stats,'statistics')
+
+
+def specimen_statistics(cohort):
+    """Flatten only the final report; preserve explicit IDs through broadcasting."""
+    patient_ids,_ = ak.broadcast_arrays(cohort.patient_id,cohort.specimens.specimen_id)
+    stats = ak.with_field(cohort.specimens.statistics,patient_ids,'patient_id')
+    stats = ak.with_field(stats,cohort.specimens.specimen_id,'specimen_id')
+    return ak.flatten(stats,axis=1)
+
+
+def cohort_comparison_plot(cohort, metric='n_neighbours'):
+    """Render precomputed Awkward cell statistics, one distribution per specimen."""
+    if metric not in ak.fields(cohort.specimens.focal_cells.statistics):
+        raise ValueError('Unknown cell metric')
+    fig=go.Figure()
+    # Only presentation loops over tissues. Filtering and reductions above are nested.
+    for patient in cohort:
+        for specimen in patient.specimens:
+            values = ak.drop_none(specimen.focal_cells.statistics[metric],axis=0)
+            fig.add_trace(go.Box(y=ak.to_numpy(values),name=f'{patient.patient_id} / {specimen.specimen_id}',
+                                boxpoints=False,boxmean=True))
+    fig.update_layout(template='plotly_white',height=440,
+        title=f'Loaded tissue previews · {metric}',yaxis_title=metric,
+        xaxis_title='Participant / assayed specimen',showlegend=False)
+    return fig

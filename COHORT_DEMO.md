@@ -17,6 +17,49 @@ The downloader fetches about 8 MB of metadata and partial cell tables, not the
 large whole-slide images. Downloads require no account. They are cached in the
 ignored `cohort-data/` directory and are not committed to this repository.
 
+## Awkward is the analysis engine
+
+The notebook builds a single real nested array:
+
+```text
+patients → variable specimens → variable focal cells → variable neighbours
+```
+
+Every loaded cell in each selected preview becomes a focal cell. SciPy performs
+one radius search independently per specimen. Awkward constructs typed neighbour
+records using `ak.zip` / `ak.unflatten`, assembles the patient/specimen hierarchy,
+and performs the analysis without padding or flattening tissue boundaries.
+
+Choose tissues, a shared radius, CD3e or CD68, a raw-intensity threshold, and the
+comparison statistic. Nested boolean filtering selects marker-high neighbours;
+`ak.num`, `ak.min`, and `ak.mean` calculate, for every focal cell:
+
+- neighbour count and marker-high neighbour count;
+- fraction of neighbours above the threshold;
+- mean neighbour marker intensity;
+- nearest marker-high neighbour distance.
+
+Further Awkward reductions produce specimen summaries, then equally weighted
+specimen means per patient. A box plot compares focal-cell distributions across
+tissues, with specimen and patient tables underneath. Only final reports are
+flattened for display; record IDs and hierarchy are preserved throughout.
+
+Empty neighbourhoods have count zero and missing fractions, marker means, and
+nearest distances. Means omit missing values, not zero counts. Empty specimens
+retain their IDs and missing means. Patients average available specimen means;
+cells are never treated as independent patients. The current real previews cover
+one specimen per patient; multi-specimen patient weighting is checked separately
+with hand-calculated test fixtures.
+
+The single-cell tissue inspector reads neighbour records from this same computed
+cohort, using the shared radius. It does not calculate a separate analysis.
+
+**Interpretation:** marker-high is an illustrative numerical filter, not a
+cell-type assignment. Raw intensities are not cross-tissue calibrated, and
+spatially biased previews are unsuitable for biological cohort inference. These
+comparisons demonstrate nested computation, not statistically independent
+replicates or treatment-response conclusions.
+
 ## Layer 1: cohort and specimen browser
 
 Choose an HTAN atlas, participant, and assayed specimen. An assay availability

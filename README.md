@@ -77,7 +77,9 @@ external dataset retain their own licenses and terms.
 ## Separate cohort browser demo
 
 The original IMC demo remains intact. A second notebook explores real HTAN
-participant → specimen → assay metadata and matched Orion CRC tissue previews:
+participant → specimen → assay metadata and matched Orion CRC tissue previews.
+Awkward builds patients → specimens → focal cells → neighbours and computes
+cell-, specimen-, and patient-level neighbourhood comparisons:
 
 ```sh
 python -m pip install -r requirements-cohort.txt

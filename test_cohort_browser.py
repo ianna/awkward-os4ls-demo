@@ -33,5 +33,52 @@ class CohortTests(unittest.TestCase):
         self.assertIn('CD3e',ak.fields(empty))
 
 
+class NestedCohortTests(unittest.TestCase):
+    @staticmethod
+    def tissue(patient,specimen,ids,x,marker):
+        return ({'participant_id':patient,'specimen_id':specimen,'file_id':specimen+'-file'},
+                pd.DataFrame({'CellID':ids,'X_centroid':x,'Y_centroid':[0.]*len(ids),
+                              'CD3e':marker,'CD68':marker,'Area':[10.]*len(ids)}))
+
+    def test_nested_statistics_and_equal_specimen_patient_weighting(self):
+        from cohort_browser import build_neighbourhood_cohort,analyse_cohort,specimen_statistics
+        tissues=[self.tissue('P2','S3',[1],[0.],[9.]),
+                 self.tissue('P1','S2',[1,2],[0.,1.],[8.,2.]),
+                 self.tissue('P1','S1',[1,2,3],[0.,1.,100.],[1.,9.,1.])]
+        cohort=build_neighbourhood_cohort(tissues,2)
+        self.assertEqual(ak.to_list(cohort.patient_id),['P1','P2'])
+        self.assertEqual(ak.to_list(cohort.specimens.specimen_id),[['S1','S2'],['S3']])
+        self.assertEqual(ak.to_list(cohort.specimens.focal_cells.neighbours.cell_id),
+                         [[[[2],[1],[]],[[2],[1]]],[[[]]]])
+        result=analyse_cohort(cohort,'CD3e',5)
+        stats=result.specimens.focal_cells.statistics
+        self.assertEqual(ak.to_list(stats.n_neighbours),[[[1,1,0],[1,1]],[[0]]])
+        self.assertEqual(ak.to_list(stats.fraction_marker_high),[[[1.,0.,None],[0.,1.]],[[None]]])
+        self.assertEqual(ak.to_list(stats.nearest_marker_high),[[[1.,None,None],[None,1.]],[[None]]])
+        self.assertAlmostEqual(float(result.statistics.mean_specimen_n_neighbours[0]),5/6)
+        self.assertEqual(ak.to_list(result.statistics.n_specimens),[2,1])
+        self.assertIsNone(ak.to_list(result.statistics.mean_specimen_fraction_marker_high)[1])
+        report=ak.to_list(specimen_statistics(result))
+        self.assertEqual([(r['patient_id'],r['specimen_id']) for r in report],
+                         [('P1','S1'),('P1','S2'),('P2','S3')])
+        self.assertEqual([r['n_empty_neighbourhoods'] for r in report],[1,0,1])
+
+    def test_empty_specimen_preserves_id_and_missing_mean(self):
+        from cohort_browser import build_neighbourhood_cohort,analyse_cohort
+        result=analyse_cohort(build_neighbourhood_cohort([
+            self.tissue('P1','empty',[],[],[]),
+            self.tissue('P1','single',[1],[0.],[1.])],2),'CD3e',5)
+        self.assertEqual(ak.to_list(result.specimens.statistics.n_focal_cells),[[0,1]])
+        self.assertEqual(ak.to_list(result.specimens.statistics.mean_n_neighbours),[[None,0.]])
+        self.assertEqual(ak.to_list(result.statistics.mean_specimen_n_neighbours),[0.])
+
+    def test_invalid_radius_and_duplicate_specimen(self):
+        from cohort_browser import build_neighbourhood_cohort
+        t=self.tissue('P1','S1',[1],[0.],[1.])
+        for radius in [0,-1,float('nan')]:
+            with self.assertRaises(ValueError):build_neighbourhood_cohort([t],radius)
+        with self.assertRaises(ValueError):build_neighbourhood_cohort([t,t],1)
+
+
 if __name__=='__main__':
     unittest.main()
