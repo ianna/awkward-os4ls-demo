@@ -170,23 +170,32 @@ not a calibrated cross-platform biological comparison.
 
 The initial Orion previews and all original-demo files are retained.
 
-## Clickable real hierarchy
+## Expandable real hierarchy
 
-The notebook includes a diagram derived directly from the selected nested
-Awkward cohort. Patient nodes show specimen, focal-cell, and neighbour-membership
-totals; specimen nodes show cell/membership totals; focal-cell and neighbour-list
-nodes show the exact list length at the current radius.
+The diagram starts with the real patient groups. Click **+** to expand a patient
+into specimens, a specimen into focal cells, and a focal cell into its individual
+neighbour records. Click **−** to collapse a branch, or use **Collapse all**.
 
-For readability, each specimen displays up to three **real** example focal cells:
-its first, the cell with the most neighbours, and its middle cell (deduplicated).
-Counts always cover all loaded cells, not just these example branches. A neighbour
-leaf summarises a list rather than drawing every member. Membership totals are
-not unique-cell counts: the same cell may appear in several neighbourhoods.
+All loaded focal cells and neighbours are reachable, **10 at a time**, with
+Next/Previous controls for each branch. Search matches focal-cell IDs inside
+expanded specimens; it does not alter the cohort analysis. Pagination limits
+rendering only, not the records included in statistics or counts. Stable node IDs
+include specimen/focal-cell scope, so the same numeric cell ID in different
+specimens cannot become the same node.
 
-Click a patient/specimen node to open its first loaded cell, or a focal-cell or
-neighbour-list node to inspect that exact cell. Selection updates the tissue
-selector, focal-cell selector, plot, and neighbour table directly below the diagram.
-The "Open the tissue view" link jumps to that section. Cell IDs are resolved with
-their specimen IDs, so repeating numeric IDs across tissues cannot mix records.
-The diagram scrolls horizontally on narrow screens instead of compressing labels.
-Python-backed click-through requires the live marimo app, not an exported HTML.
+Patient nodes show specimen, focal-cell, and neighbour-membership totals;
+specimens show full cell/membership totals; focal cells show exact neighbour-list
+lengths; individual neighbours show their real cell ID and distance. Empty lists
+remain visible as zero-neighbour focal cells. Membership totals can count a cell
+several times when it neighbours several focal cells.
+
+Click **any focal cell or individual neighbour** to select and highlight that
+exact measured cell in the tissue view below. Clicking a neighbour makes it the
+focal cell of its own neighbourhood. The tissue plot recentres around the chosen
+cell while retaining zoom/pan controls. Changing pages leaves the highlighted cell
+unchanged. Expanding a patient/specimen selects its first loaded cell.
+
+The original `spatial_biology_notebook.py` now includes a link to this notebook and
+local launch instructions; its original data, figures, and analysis are unchanged.
+The diagram scrolls horizontally on narrow screens rather than compressing labels.
+Expansion and linked selection require the live marimo app, not exported HTML.

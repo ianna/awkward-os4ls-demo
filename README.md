@@ -96,3 +96,7 @@ published breast-cancer tissue block. Default patient specimen counts are
 Rerun `python download_cohort.py` to update an existing cache. RNA and protein
 modalities remain explicit; platform plots are separate because coordinate units
 and signals differ. Details and source evidence are in [COHORT_DEMO.md](COHORT_DEMO.md).
+
+The cohort hierarchy is expandable down to individual neighbour records, with
+per-branch paging, focal-cell ID search, and linked tissue highlighting. The
+original notebook includes a link to this separate demo.

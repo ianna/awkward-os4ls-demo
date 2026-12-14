@@ -100,14 +100,16 @@ class MixedModalityTests(unittest.TestCase):
 class HierarchyDiagramTests(unittest.TestCase):
     def test_full_counts_and_specimen_scoped_navigation(self):
         from cohort_browser import build_neighbourhood_cohort,analyse_cohort
-        from cohort_hierarchy import hierarchy_figure,resolve_hierarchy_selection
+        from cohort_hierarchy import hierarchy_figure,resolve_hierarchy_selection,initial_hierarchy_state
         t=NestedCohortTests.tissue
         tissues=[t('P1','S1',[1,2,3],[0.,1.,100.],[1.,9.,1.]),
                  t('P1','S2',[1,2],[0.,1.],[8.,2.]),
                  t('P2','S3',[1],[0.],[9.])]
         previews=[{'specimen_id':info['specimen_id'],'label':info['specimen_id']} for info,_ in tissues]
         cohort=analyse_cohort(build_neighbourhood_cohort(tissues,2))
-        fig,nodes=hierarchy_figure(cohort,previews)
+        state=initial_hierarchy_state()
+        state['expanded']=['patient/P1','patient/P2','specimen/S1','specimen/S2','specimen/S3']
+        fig,nodes=hierarchy_figure(cohort,previews,state)
         patients=[n for n in nodes if n['kind']=='patient']
         self.assertEqual([(n['n_specimens'],n['n_cells'],n['n_neighbours']) for n in patients],[(2,5,4),(1,1,0)])
         targets=[n for n in nodes if n['kind']=='focal cell' and n['cell_id']==1]
@@ -118,10 +120,54 @@ class HierarchyDiagramTests(unittest.TestCase):
             self.assertEqual(resolve_hierarchy_selection([{'customdata':target['node_id']}],nodes),target)
         self.assertIsNone(resolve_hierarchy_selection([{'curveNumber':0,'pointIndex':1}],nodes))
         self.assertIsNone(resolve_hierarchy_selection([{'customdata':'unknown'}],nodes))
+        self.assertEqual(fig.layout.clickmode,'event')  # no duplicate click + select toggles
         self.assertIn('lines',fig.data[1].mode)  # marimo's adapter routes line clicks
-        self.assertTrue(any(n['kind']=='neighbours' and n['n_neighbours']==0 for n in nodes))
+        self.assertTrue(any(n['kind']=='focal cell' and n['n_neighbours']==0 for n in nodes))
         lookup={n['node_id'] for n in nodes}
         self.assertEqual(len(lookup),len(nodes))
+
+
+
+class ExpandableHierarchyTests(unittest.TestCase):
+    def test_all_cells_and_individual_neighbours_are_reachable(self):
+        from cohort_browser import build_neighbourhood_cohort
+        from cohort_hierarchy import hierarchy_nodes,initial_hierarchy_state,apply_hierarchy_action
+        info,cells=NestedCohortTests.tissue('P','S',list(range(1,26)),list(range(25)),[1.]*25)
+        cohort=build_neighbourhood_cohort([(info,cells)],100)
+        previews=[{'specimen_id':'S','label':'Real S'}]
+        state=initial_hierarchy_state()
+        nodes,_=hierarchy_nodes(cohort,previews,state)
+        self.assertEqual([n['kind'] for n in nodes],['patient'])
+        state=apply_hierarchy_action(state,nodes[0])
+        nodes,_=hierarchy_nodes(cohort,previews,state)
+        state=apply_hierarchy_action(state,next(n for n in nodes if n['kind']=='specimen'))
+        seen=set()
+        for page in range(3):
+            nodes,_=hierarchy_nodes(cohort,previews,state)
+            seen.update(n['cell_id'] for n in nodes if n['kind']=='focal cell')
+            next_node=next((n for n in nodes if n['kind']=='page' and n['page']==page+1),None)
+            if next_node:state=apply_hierarchy_action(state,next_node)
+        self.assertEqual(seen,set(range(1,26)))
+        # Search can reach IDs on other pages, and scoped paging clamps correctly.
+        nodes,_=hierarchy_nodes(cohort,previews,state,search='25')
+        focal=next(n for n in nodes if n['kind']=='focal cell')
+        self.assertEqual(focal['cell_id'],25)
+        state=apply_hierarchy_action(state,focal)
+        all_neighbours=set()
+        for page in range(3):
+            nodes,_=hierarchy_nodes(cohort,previews,state,search='25')
+            actual=[n for n in nodes if n['kind']=='neighbour']
+            all_neighbours.update(n['cell_id'] for n in actual)
+            if actual:
+                selected=apply_hierarchy_action(state,actual[0])['selected']
+                self.assertEqual(selected['cell_id'],actual[0]['cell_id'])
+                self.assertEqual(selected['specimen_id'],'S')
+            next_node=next((n for n in nodes if n['kind']=='page' and n['page_key']=='cell/S/25' and n['page']==page+1),None)
+            if next_node:state=apply_hierarchy_action(state,next_node)
+        self.assertEqual(all_neighbours,set(range(1,25)))
+        state=apply_hierarchy_action(state,focal) # collapse
+        nodes,_=hierarchy_nodes(cohort,previews,state,search='25')
+        self.assertFalse(any(n['kind']=='neighbour' for n in nodes))
 
 
 

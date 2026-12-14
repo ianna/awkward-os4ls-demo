@@ -55,6 +55,11 @@ def _(mo):
     Original sample IDs are absent; we use one example coordinate field.
     Physical calibration is unverified: radii are dataset units, not micrometres.
 
+    **Next demo:** [Explore the expandable cohort hierarchy](https://github.com/ianna/awkward-os4ls-demo/blob/main/cohort_browser_notebook.py)
+    — patients → specimens → focal cells → neighbours. To run it locally:
+    `marimo edit cohort_browser_notebook.py` (setup: `python -m pip install -r requirements-cohort.txt`
+    and `python download_cohort.py`).
+
     **Acknowledgements:** Thank you to [Lu Luque](https://www.lmluque.com/)
     for her demo suggestions and guidance.
     [Research and resources](https://www.lmluque.com/resources.html).

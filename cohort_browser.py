@@ -82,6 +82,7 @@ def load_preview(info):
     coords = cells[['X_centroid','Y_centroid']].to_numpy(float)
     if not np.isfinite(coords).all() or not cells.CellID.is_unique:
         raise ValueError('Invalid cell coordinates or duplicate cell IDs')
+    cells.attrs['specimen_id'] = info['specimen_id']
     return cells
 
 
@@ -120,9 +121,13 @@ def tissue_plot(cells, cell_id, radius, marker, cohort_neighbours=None):
     fig.add_shape(type='circle',x0=x.iloc[index]-radius,x1=x.iloc[index]+radius,
         y0=y.iloc[index]-radius,y1=y.iloc[index]+radius,line={'color':'#d04e72','dash':'dash'})
     fig.update_layout(template='plotly_white',height=600,dragmode='zoom',
-        uirevision=f'{len(cells)}-{cell_id}',title=f'Partial tissue preview · cell {cell_id} · {len(hits)} loaded neighbours',
+        uirevision=f"{cells.attrs.get('specimen_id',len(cells))}-{cell_id}",title=f'Partial tissue preview · cell {cell_id} · {len(hits)} loaded neighbours',
         xaxis_title='x (source centroid units)',yaxis_title='y (source centroid units)',
         yaxis={'scaleanchor':'x','scaleratio':1},legend={'orientation':'h','y':-.15})
+    if cohort_neighbours is not None:
+        extent=max(50,radius*1.4)
+        fig.update_xaxes(range=[float(x.iloc[index])-extent,float(x.iloc[index])+extent])
+        fig.update_yaxes(range=[float(y.iloc[index])-extent,float(y.iloc[index])+extent])
     return fig,neighbours
 
 

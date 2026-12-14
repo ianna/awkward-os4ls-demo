@@ -8,7 +8,8 @@ app = marimo.App(width="full")
 def _():
     import marimo as mo
     import awkward as ak
-    from cohort_hierarchy import hierarchy_figure, resolve_hierarchy_selection
+    from cohort_hierarchy import (hierarchy_figure, resolve_hierarchy_selection,
+                                  initial_hierarchy_state, apply_hierarchy_action)
     from cohort_browser import (DATA, load_metadata, nested_participant,
                                 availability_plot, load_preview, tissue_plot,
                                 build_neighbourhood_cohort, analyse_cohort,
@@ -18,10 +19,12 @@ def _():
         DATA,
         ak,
         analyse_cohort,
+        apply_hierarchy_action,
         availability_plot,
         build_neighbourhood_cohort,
         cohort_comparison_plot,
         hierarchy_figure,
+        initial_hierarchy_state,
         load_metadata,
         load_preview,
         mo,
@@ -140,29 +143,68 @@ def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     return (analysed_cohort,)
 
 
-@app.cell(hide_code=True)
-def _(analysed_cohort, hierarchy_figure, mo, previews):
-    _figure,hierarchy_node_data = hierarchy_figure(analysed_cohort,previews)
-    hierarchy_chart = mo.ui.plotly(_figure,config={'displayModeBar':False,'displaylogo':False,'responsive':False})
+@app.cell
+def _(initial_hierarchy_state, mo):
+    get_hierarchy_state,set_hierarchy_state=mo.state(initial_hierarchy_state(),allow_self_loops=True)
+    return get_hierarchy_state, set_hierarchy_state
+
+
+@app.cell
+def _(initial_hierarchy_state, mo, set_hierarchy_state):
+    hierarchy_search=mo.ui.text(label="Search focal cell IDs inside expanded specimens",debounce=True)
+    collapse_hierarchy=mo.ui.button(label="Collapse all",on_click=lambda _:set_hierarchy_state(initial_hierarchy_state()))
     mo.vstack([mo.md("""## Explore the real hierarchy
 
-    **Click a node to select its tissue and focal cell in the tissue view.**
-    Patient/specimen nodes open their first loaded cell; cell and neighbour-list
-    nodes open that exact focal cell. Counts use the full selected Awkward array.
-    For readability, each specimen displays up to three real example focal cells
-    (first, most neighbours, middle). Neighbour leaves show list sizes, not invented
-    or duplicated cell nodes. Membership totals can count the same cell in several
-    neighbourhoods. Empty lists remain visible as zero-neighbour leaves.
-    """),hierarchy_chart]).style({'overflow-x':'auto'})
-    return hierarchy_chart, hierarchy_node_data
+    Click **+** patient → specimen → focal cell to expand real branches; click **−**
+    to collapse. Focal cells and individual neighbours are paged **10 at a time**;
+    Next/Previous makes every loaded cell reachable. Search narrows focal IDs
+    inside expanded specimens. Counts always cover the full loaded Awkward array.
+    Click any focal cell or neighbour to highlight that exact cell in the tissue
+    view below. A neighbour click makes it the focal cell for its own neighbourhood.
+    Repeated cell IDs remain scoped to their specimen. Totals count neighbour
+    memberships; the same cell can belong to several lists.
+    """),mo.hstack([hierarchy_search,collapse_hierarchy])])
+    return (hierarchy_search,)
 
 
-@app.cell(hide_code=True)
-def _(hierarchy_chart, hierarchy_node_data, mo, resolve_hierarchy_selection):
-    hierarchy_target = resolve_hierarchy_selection(hierarchy_chart.value,hierarchy_node_data)
-    mo.md((f"Selected **{hierarchy_target['preview_label']} / cell {hierarchy_target['cell_id']}**. "
-           if hierarchy_target else 'Click a hierarchy node to choose a tissue and cell. ')
-          + '[Open the tissue view ↓](#layer-2-real-tissue-detail)')
+@app.cell
+def _(
+    analysed_cohort,
+    get_hierarchy_state,
+    hierarchy_figure,
+    hierarchy_search,
+    previews,
+):
+    hierarchy_plot,hierarchy_node_data=hierarchy_figure(
+        analysed_cohort,previews,get_hierarchy_state(),hierarchy_search.value)
+    return hierarchy_node_data, hierarchy_plot
+
+
+@app.cell
+def _(
+    apply_hierarchy_action,
+    hierarchy_node_data,
+    hierarchy_plot,
+    mo,
+    resolve_hierarchy_selection,
+    set_hierarchy_state,
+):
+    _nodes=hierarchy_node_data
+    def _on_node_click(points):
+        _target=resolve_hierarchy_selection(points,_nodes)
+        if _target is not None:
+            set_hierarchy_state(lambda previous:apply_hierarchy_action(previous,_target))
+    hierarchy_chart=mo.ui.plotly(hierarchy_plot,config={'displayModeBar':False,'displaylogo':False,'responsive':False},
+                               on_change=_on_node_click)
+    mo.vstack([hierarchy_chart]).style({'overflow-x':'auto'})
+
+
+@app.cell
+def _(get_hierarchy_state, mo):
+    hierarchy_target=get_hierarchy_state()['selected']
+    mo.md((f"Highlighted **{hierarchy_target['preview_label']} / cell {hierarchy_target['cell_id']}**. "
+           if hierarchy_target else 'Expand a branch and click a cell to highlight it. ')
+          +'[Open the tissue view ↓](#layer-2-real-tissue-detail)')
     return (hierarchy_target,)
 
 
