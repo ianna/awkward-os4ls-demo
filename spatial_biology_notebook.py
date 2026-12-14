@@ -4,7 +4,7 @@ __generated_with = "0.26.1"
 app = marimo.App(width="full")
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     import marimo as mo
     import awkward as ak
@@ -27,19 +27,17 @@ def _():
         figure1,
         figure2,
         figure3,
+        load_imc,
         mo,
+        neighbourhood_view,
         neighbourhoods,
         np,
-        load_imc,
-        neighbourhood_view,
-        tissue_view,
-        synthetic_tissue,
         tempfile,
-        zarr,
+        tissue_view,
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md("""
     # Awkward Array for spatial and multimodal cancer biology
@@ -63,12 +61,12 @@ def _(mo):
     """)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(ad, ak, mo):
     mo.md(f'**Versions:** AnnData {ad.__version__} · Awkward {ak.__version__}')
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     radius = mo.ui.slider(start=15, stop=120, step=5, value=65,
                           debounce=False, label='Neighbourhood radius (dataset coordinate units)', show_value=True)
@@ -84,8 +82,7 @@ def _(mo):
     return (radius,)
 
 
-
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md("""
     ## Figure 1 · Same radius, different list lengths
@@ -98,8 +95,8 @@ def _(mo):
     """)
 
 
-@app.cell
-def _(load_imc, neighbourhoods, analyse, np):
+@app.cell(hide_code=True)
+def _(analyse, load_imc, neighbourhoods, np):
     tissue = load_imc()
     _focal, _neighbours = neighbourhoods(tissue, 65, 'cell_type', 'sample_id', 'Tumour')
     _metrics = analyse(_neighbours, 'T cells', 'Macrophages')
@@ -107,11 +104,11 @@ def _(load_imc, neighbourhoods, analyse, np):
     default_rows = [int(np.argmin(_counts)), int(np.argmax(_counts))]
     default_pair_row = int(np.argmax(_metrics['n_tcell_macrophage_pairs']))
     focal_ids = [str(tissue.obs_names[i]) for i in _focal]
-    return tissue, default_rows, default_pair_row, focal_ids
+    return default_pair_row, default_rows, focal_ids, tissue
 
 
-@app.cell
-def _(mo, focal_ids, default_rows, default_pair_row):
+@app.cell(hide_code=True)
+def _(default_pair_row, default_rows, focal_ids, mo):
     cell_a = mo.ui.dropdown(options=focal_ids, value=focal_ids[default_rows[0]], searchable=True, label="Neighbourhood A: cell ID")
     cell_b = mo.ui.dropdown(options=focal_ids, value=focal_ids[default_rows[1]], searchable=True, label="Neighbourhood B: cell ID")
     pair_cell = mo.ui.dropdown(options=focal_ids, value=focal_ids[default_pair_row], searchable=True, label="Tissue/pair focal cell ID")
@@ -119,14 +116,14 @@ def _(mo, focal_ids, default_rows, default_pair_row):
     return cell_a, cell_b, pair_cell
 
 
-@app.cell
-def _(cell_a, cell_b, pair_cell, focal_ids):
+@app.cell(hide_code=True)
+def _(cell_a, cell_b, focal_ids, pair_cell):
     selected_rows = [focal_ids.index(cell_a.value), focal_ids.index(cell_b.value)]
     pair_row = focal_ids.index(pair_cell.value)
-    return selected_rows, pair_row
+    return pair_row, selected_rows
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(analyse, neighbourhoods, radius, tissue):
     focal, neighbours = neighbourhoods(tissue, radius.value, 'cell_type', 'sample_id', 'Tumour')
     metrics = analyse(neighbours, 'T cells', 'Macrophages')
@@ -137,21 +134,40 @@ def _(analyse, neighbourhoods, radius, tissue):
     return focal, metrics, neighbours, tumour
 
 
-@app.cell
-def _(figure1, tissue, focal, neighbours, radius, selected_rows, neighbourhood_view, mo):
+@app.cell(hide_code=True)
+def _(
+    figure1,
+    focal,
+    mo,
+    neighbourhood_view,
+    neighbours,
+    radius,
+    selected_rows,
+    tissue,
+):
     fig1 = figure1(tissue, focal, neighbours, radius.value, selected_rows)
     mo.ui.plotly(neighbourhood_view(tissue, focal, neighbours, radius.value, selected_rows), config={'scrollZoom': True, 'displaylogo': False})
     return (fig1,)
 
 
-@app.cell
-def _(figure2, focal, metrics, neighbours, radius, tissue, pair_row, tissue_view, mo):
+@app.cell(hide_code=True)
+def _(
+    figure2,
+    focal,
+    metrics,
+    mo,
+    neighbours,
+    pair_row,
+    radius,
+    tissue,
+    tissue_view,
+):
     fig2 = figure2(tissue, focal, neighbours, metrics, radius.value, pair_row)
     mo.ui.plotly(tissue_view(tissue, focal, neighbours, metrics, radius.value, pair_row), config={'scrollZoom': True, 'displaylogo': False})
     return (fig2,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(ak, metrics, mo, neighbours, np):
     _lengths = ak.to_numpy(ak.num(neighbours))
     _slots = len(_lengths) * int(_lengths.max(initial=0))
@@ -175,7 +191,7 @@ def _(ak, metrics, mo, neighbours, np):
     ])
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md("""
     ## Figure 3 · From tissue to multimodal cohorts
@@ -187,14 +203,14 @@ def _(mo):
     """)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(figure3):
     fig3 = figure3()
     fig3
     return (fig3,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md("""## Standard AnnData Zarr round trip
 
@@ -206,8 +222,8 @@ def _(mo):
     return (verify_storage,)
 
 
-@app.cell
-def _(verify_storage, mo, tempfile, Path, tumour, ad, ak, neighbours):
+@app.cell(hide_code=True)
+def _(Path, ad, ak, mo, neighbours, tempfile, tumour, verify_storage):
     mo.stop(not verify_storage.value, mo.md('Click to verify standard storage.'))
     with tempfile.TemporaryDirectory(prefix='os4ls-') as _directory:
         _path = Path(_directory) / 'tumour.zarr'
@@ -218,15 +234,15 @@ def _(verify_storage, mo, tempfile, Path, tumour, ad, ak, neighbours):
     mo.md('**PASS:** standard AnnData/Awkward Zarr round trip.')
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     export_figures = mo.ui.run_button(label="Export figures at current radius")
     export_figures
     return (export_figures,)
 
 
-@app.cell
-def _(Path, fig1, fig2, fig3, mo, export_figures):
+@app.cell(hide_code=True)
+def _(Path, export_figures, fig1, fig2, fig3, mo):
     mo.stop(not export_figures.value, mo.md('Click to save PNG and SVG figures.'))
     _destination = Path(__file__).resolve().parent / 'figures'
     _destination.mkdir(exist_ok=True)

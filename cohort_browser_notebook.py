@@ -140,7 +140,7 @@ def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     return (analysed_cohort,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(analysed_cohort, hierarchy_figure, mo, previews):
     _figure,hierarchy_node_data = hierarchy_figure(analysed_cohort,previews)
     hierarchy_chart = mo.ui.plotly(_figure,config={'displayModeBar':False,'displaylogo':False,'responsive':False})
@@ -157,7 +157,7 @@ def _(analysed_cohort, hierarchy_figure, mo, previews):
     return hierarchy_chart, hierarchy_node_data
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(hierarchy_chart, hierarchy_node_data, mo, resolve_hierarchy_selection):
     hierarchy_target = resolve_hierarchy_selection(hierarchy_chart.value,hierarchy_node_data)
     mo.md((f"Selected **{hierarchy_target['preview_label']} / cell {hierarchy_target['cell_id']}**. "
@@ -166,7 +166,7 @@ def _(hierarchy_chart, hierarchy_node_data, mo, resolve_hierarchy_selection):
     return (hierarchy_target,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(hierarchy_target, mo, previews):
     _default = hierarchy_target['preview_label'] if hierarchy_target else 'Xenium-Rep1'
     detail_source = mo.ui.dropdown([p['label'] for p in previews],value=_default,
@@ -175,7 +175,7 @@ def _(hierarchy_target, mo, previews):
     return (detail_source,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(detail_source, mo, previews):
     preview_info = next(p for p in previews if p['label'] == detail_source.value)
     _source_note = preview_info.get('grouping_note','Exact participant/specimen/file mapping from HTAN r7.')
@@ -335,8 +335,6 @@ def _(mo, participant_files, specimen):
                        'RNA molecules and cell-boundary polygons are not supplied in this preview.'),
                mo.ui.table(specimen_files[['assay','Component','HTAN_Data_File_ID','Filename',
                             'HTAN_Originating_Biospecimen_ID','Biospecimen_Path','download_metadata']],selection=None)])
-
-
 
 
 if __name__ == "__main__":
