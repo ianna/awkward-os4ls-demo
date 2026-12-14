@@ -73,3 +73,17 @@ immuno-oncology on her [research and resources page](https://www.lmluque.com/res
 
 Demo code is distributed under the MIT license. Third-party packages and the
 external dataset retain their own licenses and terms.
+
+## Separate cohort browser demo
+
+The original IMC demo remains intact. A second notebook explores real HTAN
+participant → specimen → assay metadata and matched Orion CRC tissue previews:
+
+```sh
+python -m pip install -r requirements-cohort.txt
+python download_cohort.py
+marimo edit cohort_browser_notebook.py
+```
+
+See [COHORT_DEMO.md](COHORT_DEMO.md) for the two layers, provenance, exact HTAN
+links, download scope, and the limitations of partial tissue previews.
