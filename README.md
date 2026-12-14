@@ -98,5 +98,7 @@ modalities remain explicit; platform plots are separate because coordinate units
 and signals differ. Details and source evidence are in [COHORT_DEMO.md](COHORT_DEMO.md).
 
 The cohort hierarchy is expandable down to individual neighbour records, with
-per-branch paging, focal-cell ID search, and linked tissue highlighting. The
+per-branch paging, focal-cell ID search, and two-way tissue selection. Clicking a
+tissue cell expands its hierarchy branch, opens the correct page, and highlights
+the cell there. The
 original notebook includes a link to this separate demo.

@@ -171,5 +171,48 @@ class ExpandableHierarchyTests(unittest.TestCase):
 
 
 
+class BidirectionalSelectionTests(unittest.TestCase):
+    def test_tissue_click_reveals_correct_specimen_page_and_highlight(self):
+        from cohort_browser import build_neighbourhood_cohort
+        from cohort_hierarchy import initial_hierarchy_state,reveal_tissue_cell,hierarchy_figure
+        t=NestedCohortTests.tissue
+        tissues=[t('P','S1',list(range(1,26)),list(range(25)),[1.]*25),
+                 t('P','S2',list(range(1,26)),list(range(25)),[2.]*25)]
+        cohort=build_neighbourhood_cohort(tissues,2)
+        previews=[{'specimen_id':'S1','label':'A'},{'specimen_id':'S2','label':'B'}]
+        info={'participant_id':'P','specimen_id':'S2','label':'B'}
+        state=reveal_tissue_cell(initial_hierarchy_state(),cohort,info,25)
+        self.assertEqual(state['pages']['specimen/S2'],2)
+        self.assertIn('patient/P',state['expanded'])
+        self.assertIn('specimen/S2',state['expanded'])
+        self.assertIn('cell/S2/25',state['expanded'])
+        self.assertNotIn('specimen/S1',state['expanded'])
+        fig,nodes=hierarchy_figure(cohort,previews,state)
+        index=next(i for i,n in enumerate(nodes) if n['kind']=='focal cell' and n['cell_id']==25)
+        self.assertEqual(nodes[index]['specimen_id'],'S2')
+        self.assertEqual(fig.data[1].marker.size[index],26)
+        self.assertEqual(fig.data[1].marker.color[index],'#d04e72')
+        self.assertEqual(reveal_tissue_cell(state,cohort,info,25),state)
+        # A nonmatching search must not hide a cell selected from the tissue.
+        filtered=reveal_tissue_cell(initial_hierarchy_state(),cohort,info,25,search='1')
+        _,nodes=hierarchy_figure(cohort,previews,filtered,search='1')
+        self.assertTrue(any(n['kind']=='focal cell' and n['cell_id']==25 for n in nodes))
+        self.assertEqual(reveal_tissue_cell(state,cohort,info,999),state)
+
+    def test_plot_trace_indices_map_to_source_cell_ids(self):
+        from cohort_hierarchy import resolve_tissue_selection
+        from cohort_browser import tissue_plot
+        cells=pd.DataFrame({'CellID':[90,10,80],'X_centroid':[0.,1.,100.],
+            'Y_centroid':[0.,0.,0.],'CD3e':[1.,2.,3.],'CD68':[1.,2.,3.],'Area':[5.,5.,5.]})
+        self.assertEqual(resolve_tissue_selection([{'curveNumber':0,'pointIndex':1}],cells,[10],90),10)
+        self.assertEqual(resolve_tissue_selection([{'curveNumber':1,'pointIndex':0}],cells,[10],90),10)
+        self.assertEqual(resolve_tissue_selection([{'curveNumber':2,'pointNumber':0}],cells,[10],90),90)
+        self.assertIsNone(resolve_tissue_selection([{'curveNumber':0,'pointIndex':99}],cells,[10],90))
+        fig,_=tissue_plot(cells,90,2,'CD3e')
+        self.assertEqual(fig.layout.clickmode,'event')
+        self.assertTrue(all('lines' in trace.mode for trace in fig.data))
+
+
+
 if __name__=='__main__':
     unittest.main()

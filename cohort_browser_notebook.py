@@ -9,7 +9,10 @@ def _():
     import marimo as mo
     import awkward as ak
     from cohort_hierarchy import (hierarchy_figure, resolve_hierarchy_selection,
-                                  initial_hierarchy_state, apply_hierarchy_action)
+                                  reveal_tissue_cell,
+        resolve_tissue_selection,
+        initial_hierarchy_state, apply_hierarchy_action,
+                                  reveal_tissue_cell, resolve_tissue_selection)
     from cohort_browser import (DATA, load_metadata, nested_participant,
                                 availability_plot, load_preview, tissue_plot,
                                 build_neighbourhood_cohort, analyse_cohort,
@@ -30,6 +33,8 @@ def _():
         mo,
         nested_participant,
         resolve_hierarchy_selection,
+        resolve_tissue_selection,
+        reveal_tissue_cell,
         specimen_statistics,
         tissue_plot,
     )
@@ -143,13 +148,13 @@ def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     return (analysed_cohort,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(initial_hierarchy_state, mo):
     get_hierarchy_state,set_hierarchy_state=mo.state(initial_hierarchy_state(),allow_self_loops=True)
     return get_hierarchy_state, set_hierarchy_state
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(initial_hierarchy_state, mo, set_hierarchy_state):
     hierarchy_search=mo.ui.text(label="Search focal cell IDs inside expanded specimens",debounce=True)
     collapse_hierarchy=mo.ui.button(label="Collapse all",on_click=lambda _:set_hierarchy_state(initial_hierarchy_state()))
@@ -161,13 +166,15 @@ def _(initial_hierarchy_state, mo, set_hierarchy_state):
     inside expanded specimens. Counts always cover the full loaded Awkward array.
     Click any focal cell or neighbour to highlight that exact cell in the tissue
     view below. A neighbour click makes it the focal cell for its own neighbourhood.
+    Clicking any cell in the tissue plot also opens its hierarchy branch and page.
+    A selected cell stays visible even if its ID does not match the current search.
     Repeated cell IDs remain scoped to their specimen. Totals count neighbour
     memberships; the same cell can belong to several lists.
     """),mo.hstack([hierarchy_search,collapse_hierarchy])])
     return (hierarchy_search,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     analysed_cohort,
     get_hierarchy_state,
@@ -180,7 +187,7 @@ def _(
     return hierarchy_node_data, hierarchy_plot
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     apply_hierarchy_action,
     hierarchy_node_data,
@@ -199,7 +206,7 @@ def _(
     mo.vstack([hierarchy_chart]).style({'overflow-x':'auto'})
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(get_hierarchy_state, mo):
     hierarchy_target=get_hierarchy_state()['selected']
     mo.md((f"Highlighted **{hierarchy_target['preview_label']} / cell {hierarchy_target['cell_id']}**. "
@@ -259,25 +266,56 @@ def _(
 
 @app.cell(hide_code=True)
 def _(
-    ak,
     analysed_cohort,
     cells,
     cohort_radius,
     focal_cell,
     marker,
-    mo,
     preview_info,
     tissue_plot,
 ):
-    _patient = analysed_cohort[analysed_cohort.patient_id == preview_info['participant_id']][0]
-    _specimen = _patient.specimens[_patient.specimens.specimen_id == preview_info['specimen_id']][0]
-    _focal = _specimen.focal_cells[_specimen.focal_cells.cell_id == int(focal_cell.value)][0]
+    _patient=analysed_cohort[analysed_cohort.patient_id==preview_info['participant_id']][0]
+    _specimen=_patient.specimens[_patient.specimens.specimen_id==preview_info['specimen_id']][0]
+    _focal=_specimen.focal_cells[_specimen.focal_cells.cell_id==int(focal_cell.value)][0]
     detail_figure,neighbours=tissue_plot(cells,int(focal_cell.value),cohort_radius.value,marker.value,
                                         cohort_neighbours=_focal.neighbours)
-    mo.vstack([mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False}),
+    return detail_figure, neighbours
+
+
+@app.cell(hide_code=True)
+def _(
+    ak,
+    analysed_cohort,
+    cells,
+    detail_figure,
+    focal_cell,
+    get_hierarchy_state,
+    hierarchy_search,
+    mo,
+    neighbours,
+    preview_info,
+    resolve_tissue_selection,
+    reveal_tissue_cell,
+    set_hierarchy_state,
+):
+    _cells,_preview,_cohort=cells,dict(preview_info),analysed_cohort
+    _neighbour_ids=ak.to_list(neighbours.cell_id[0])
+    _focal_id=int(focal_cell.value)
+    _search=hierarchy_search.value
+    def _on_tissue_click(points):
+        _cell_id=resolve_tissue_selection(points,_cells,_neighbour_ids,_focal_id)
+        if _cell_id is not None:
+            _previous=get_hierarchy_state()
+            _updated=reveal_tissue_cell(_previous,_cohort,_preview,_cell_id,_search)
+            if _updated != _previous:
+                set_hierarchy_state(_updated)
+    tissue_chart=mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False},
+                             on_change=_on_tissue_click)
+    mo.vstack([mo.md('**Click a measured cell to reveal and highlight it in the hierarchy above.** '
+                      'Drag to zoom; use the toolbar to pan.'),tissue_chart,
                mo.md(f'**Ragged neighbourhood:** `{ak.type(neighbours)}` · '
                      f'{int(ak.num(neighbours)[0])} loaded neighbours. '
-                     'Records retain cell ID, distance, area, and measured protein/RNA fields. Unmeasured fields remain missing.'),
+                     'Records retain source IDs and measured fields; unmeasured modalities stay missing.'),
                mo.ui.table(ak.to_dataframe(neighbours).reset_index(drop=True),selection=None)])
 
 

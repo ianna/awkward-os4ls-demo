@@ -109,18 +109,21 @@ def tissue_plot(cells, cell_id, radius, marker, cohort_neighbours=None):
         hits = [lookup[int(v)] for v in ak.to_list(cohort_neighbours.cell_id)]
         neighbours = ak.unflatten(cohort_neighbours,[len(hits)])
     x,y=cells.X_centroid,cells.Y_centroid
-    fig=go.Figure(go.Scattergl(x=x,y=y,mode='markers',customdata=cells.CellID,
+    fig=go.Figure(go.Scattergl(x=x,y=y,mode='lines+markers',line={'width':0,'color':'rgba(0,0,0,0)'},customdata=cells.CellID,
         marker={'size':5,'color':cells[marker],'colorscale':'Viridis','showscale':True,
                 'colorbar':{'title':marker}},
         hovertemplate='Cell %{customdata}<br>x=%{x:.1f}, y=%{y:.1f}<extra></extra>',name='Loaded cells'))
-    fig.add_trace(go.Scattergl(x=x.iloc[hits],y=y.iloc[hits],mode='markers',
+    fig.add_trace(go.Scattergl(x=x.iloc[hits],y=y.iloc[hits],mode='lines+markers',
+        line={'width':0,'color':'rgba(0,0,0,0)'},customdata=cells.CellID.iloc[hits],
         marker={'size':9,'color':'rgba(0,0,0,0)','line':{'color':'#ec9d35','width':1.5}},
-        name='Neighbours within radius',hoverinfo='skip'))
-    fig.add_trace(go.Scattergl(x=[x.iloc[index]],y=[y.iloc[index]],mode='markers',
-        marker={'size':13,'color':'#d04e72','symbol':'diamond'},name='Focal cell'))
+        name='Neighbours within radius',hovertemplate='Cell %{customdata}<extra>Neighbour</extra>'))
+    fig.add_trace(go.Scattergl(x=[x.iloc[index]],y=[y.iloc[index]],mode='lines+markers',
+        line={'width':0,'color':'rgba(0,0,0,0)'},customdata=[int(cells.CellID.iloc[index])],
+        marker={'size':13,'color':'#d04e72','symbol':'diamond'},name='Focal cell',
+        hovertemplate='Cell %{customdata}<extra>Focal cell</extra>'))
     fig.add_shape(type='circle',x0=x.iloc[index]-radius,x1=x.iloc[index]+radius,
         y0=y.iloc[index]-radius,y1=y.iloc[index]+radius,line={'color':'#d04e72','dash':'dash'})
-    fig.update_layout(template='plotly_white',height=600,dragmode='zoom',
+    fig.update_layout(template='plotly_white',height=600,dragmode='zoom',clickmode='event',
         uirevision=f"{cells.attrs.get('specimen_id',len(cells))}-{cell_id}",title=f'Partial tissue preview · cell {cell_id} · {len(hits)} loaded neighbours',
         xaxis_title='x (source centroid units)',yaxis_title='y (source centroid units)',
         yaxis={'scaleanchor':'x','scaleratio':1},legend={'orientation':'h','y':-.15})

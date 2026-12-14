@@ -195,6 +195,13 @@ focal cell of its own neighbourhood. The tissue plot recentres around the chosen
 cell while retaining zoom/pan controls. Changing pages leaves the highlighted cell
 unchanged. Expanding a patient/specimen selects its first loaded cell.
 
+Selection also works in reverse: click a cell, neighbour, or focal marker in the
+tissue plot to expand its patient → specimen → focal-cell branch and open the
+page containing it. The selected cell is enlarged and highlighted in pink in the
+hierarchy. It remains visible even when the current focal-cell search would
+exclude it. Source cell IDs are scoped to their specimen, including when specimens
+reuse the same numeric IDs.
+
 The original `spatial_biology_notebook.py` now includes a link to this notebook and
 local launch instructions; its original data, figures, and analysis are unchanged.
 The diagram scrolls horizontally on narrow screens rather than compressing labels.

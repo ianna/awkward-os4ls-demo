@@ -98,7 +98,10 @@ def hierarchy_nodes(cohort, previews, state=None, search='', page_size=PAGE_SIZE
                      'n_neighbours':int(ak.sum(ak.num(cells.neighbours.cell_id,axis=1)))},bool(len(cells)))
                 cell_nodes=[]
                 if sn['expanded']:
-                    indices=[i for i,cid in enumerate(ak.to_list(cells.cell_id)) if search.strip() in str(cid)]
+                    _selected=state.get('selected') or {}
+                    indices=[i for i,cid in enumerate(ak.to_list(cells.cell_id))
+                             if search.strip() in str(cid) or
+                             (_selected.get('kind')=='tissue cell' and _selected.get('specimen_id')==sid and _selected.get('cell_id')==cid)]
                     sn['n_matches']=len(indices)
                     def make_cell(index):
                         cell=cells[index]
@@ -147,10 +150,16 @@ def hierarchy_figure(cohort,previews,state=None,search=''):
         elif n['kind']=='neighbour':
             label+=f"<br>distance {n['distance']:.2f}"
         text.append(label)
+    selected=state.get('selected') or {}
+    highlighted=[n['kind'] in ('focal cell','neighbour') and
+                 n.get('specimen_id')==selected.get('specimen_id') and
+                 n.get('cell_id')==selected.get('cell_id') for n in nodes]
     # A line-capable trace is required for single-click events in marimo 0.26.
     fig.add_trace(go.Scatter(x=[n['x'] for n in nodes],y=[n['y'] for n in nodes],
         mode='lines+markers+text',line={'width':0,'color':'rgba(0,0,0,0)'},
-        marker={'size':18,'color':[colors[n['kind']] for n in nodes],
+        marker={'size':[26 if active else 18 for active in highlighted],
+                'color':['#d04e72' if active else colors[n['kind']] for active,n in zip(highlighted,nodes)],
+                'line':{'width':[3 if active else 0 for active in highlighted],'color':'#202b35'},
                 'symbol':['diamond' if n['kind']=='page' else 'circle' for n in nodes]},
         text=text,textposition='middle right',textfont={'size':11},customdata=[n['node_id'] for n in nodes],
         hovertext=[f"{n['kind']}<br>{n['patient_id']}<br>{n['specimen_id']}" for n in nodes],
@@ -175,4 +184,43 @@ def resolve_hierarchy_selection(points,nodes):
         index=point.get('pointIndex',point.get('pointNumber'))
         if point.get('curveNumber')==1 and isinstance(index,int) and 0<=index<len(nodes):
             return nodes[index]
+    return None
+
+
+def reveal_tissue_cell(state,cohort,preview,cell_id,search='',page_size=PAGE_SIZE):
+    """Reveal an actual tissue cell in its specimen-scoped hierarchy branch."""
+    if page_size < 1:
+        raise ValueError('Page size must be positive')
+    pid,sid=str(preview['participant_id']),str(preview['specimen_id'])
+    patients=cohort[cohort.patient_id==pid]
+    if len(patients)!=1:
+        return state
+    specimens=patients[0].specimens[patients[0].specimens.specimen_id==sid]
+    if len(specimens)!=1:
+        return state
+    ids=ak.to_list(specimens[0].focal_cells.cell_id)
+    if int(cell_id) not in ids:
+        return state
+    # Include a clicked cell even when the existing search excludes it.
+    shown=[cid for cid in ids if search.strip() in str(cid) or cid==int(cell_id)]
+    result=copy.deepcopy(state)
+    expanded=set(result['expanded'])
+    expanded.update([f'patient/{pid}',f'specimen/{sid}',f'cell/{sid}/{int(cell_id)}'])
+    result['expanded']=sorted(expanded)
+    result['pages'][f'specimen/{sid}']=shown.index(int(cell_id))//page_size
+    result['pages'][f'cell/{sid}/{int(cell_id)}']=0
+    result['selected']={'patient_id':pid,'specimen_id':sid,'preview_label':preview['label'],
+                        'cell_id':int(cell_id),'kind':'tissue cell'}
+    return result
+
+
+def resolve_tissue_selection(points,cells,neighbour_ids,focal_id):
+    """Map Plotly trace-local indices to source cell IDs, not row numbers."""
+    all_ids=[int(v) for v in cells.CellID]
+    traces={0:all_ids,1:[int(v) for v in neighbour_ids],2:[int(focal_id)]}
+    for point in reversed(points or []):
+        values=traces.get(point.get('curveNumber'))
+        index=point.get('pointIndex',point.get('pointNumber'))
+        if values is not None and isinstance(index,int) and 0<=index<len(values):
+            return values[index]
     return None
