@@ -89,3 +89,10 @@ marimo edit cohort_browser_notebook.py
 
 See [COHORT_DEMO.md](COHORT_DEMO.md) for the two layers, provenance, exact HTAN
 links, download scope, and the limitations of partial tissue previews.
+
+The cohort downloader now adds two real Xenium serial sections from the same
+published breast-cancer tissue block. Default patient specimen counts are
+**[1, 1, 2]**, with different measured cell counts per section and ragged neighbours.
+Rerun `python download_cohort.py` to update an existing cache. RNA and protein
+modalities remain explicit; platform plots are separate because coordinate units
+and signals differ. Details and source evidence are in [COHORT_DEMO.md](COHORT_DEMO.md).

@@ -80,5 +80,22 @@ class NestedCohortTests(unittest.TestCase):
         with self.assertRaises(ValueError):build_neighbourhood_cohort([t,t],1)
 
 
+class MixedModalityTests(unittest.TestCase):
+    def test_unmeasured_protein_is_missing_not_zero(self):
+        from cohort_browser import build_neighbourhood_cohort,analyse_cohort
+        info={'participant_id':'same-source-patient','specimen_id':'section1','file_id':'f1'}
+        cells=pd.DataFrame({'CellID':[1,2],'X_centroid':[0.,1.],'Y_centroid':[0.,0.],
+                            'transcript_counts':[20.,80.],'Area':[10.,12.]})
+        c=build_neighbourhood_cohort([(info,cells)],2)
+        protein=analyse_cohort(c,'CD3e',5)
+        self.assertEqual(ak.to_list(protein.specimens.focal_cells.statistics.n_marker_high),[[[None,None]]])
+        self.assertEqual(ak.to_list(protein.specimens.statistics.n_without_marker_high),[[None]])
+        self.assertEqual(ak.to_list(protein.specimens.focal_cells.statistics.n_neighbours),[[[1,1]]])
+        rna=analyse_cohort(c,'transcript_counts',50)
+        self.assertEqual(ak.to_list(rna.specimens.focal_cells.statistics.n_marker_high),[[[1,0]]])
+        self.assertEqual(ak.to_list(rna.specimens.statistics.mean_fraction_marker_high),[[.5]])
+
+
+
 if __name__=='__main__':
     unittest.main()

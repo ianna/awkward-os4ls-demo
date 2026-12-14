@@ -4,7 +4,7 @@ __generated_with = "0.26.1"
 app = marimo.App(width="full")
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     import marimo as mo
     import awkward as ak
@@ -29,29 +29,33 @@ def _():
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md("""
     # From tissue to multimodal cohorts
 
     A separate two-layer demo using **real HTAN release-7 lineage metadata** and
-    matched **Orion colorectal cancer cell-table previews**. The original
+    matched **Orion colorectal cancer cell-table previews**, plus two real Xenium
+    serial sections from Janesick et al. Sample #1 (one patient/tissue block). The original
     `spatial_biology_notebook.py` is unchanged.
 
     **Layer 1:** participant → assayed specimen → registered assays/files.
     **Layer 2:** patients → specimens → all loaded focal cells → ragged neighbours.
     Awkward filters neighbours and reduces statistics within cells, specimens,
     and patients. Pandas is used for source metadata and display tables only.
+    The Xenium grouping uses a source-qualified demo ID, not an HTAN ID.
+    These sections are separate assayed specimens, not independent biopsies.
     Cross-assay links are specimen-level; this browser does not infer matching cells.
 
     Sources: [HTAN](https://data.humantumoratlas.org/explore),
     [versioned metadata snapshot](https://huggingface.co/datasets/seandavis/htan/tree/r7),
-    [Orion data access](https://github.com/labsyspharm/orion-crc/blob/main/datarelease-README.md).
+    [Orion data access](https://github.com/labsyspharm/orion-crc/blob/main/datarelease-README.md),
+    [serial-section evidence](https://www.nature.com/articles/s41467-023-43458-x).
     Thanks to [Lu Luque](https://www.lmluque.com/) for demo suggestions and guidance.
     """)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(DATA, mo):
     mo.stop(not (DATA/'previews.json').exists(), mo.md('''Download the cohort metadata and bounded previews once:
 
@@ -65,30 +69,36 @@ def _(DATA, mo):
     return (ready,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(load_metadata, mo, ready):
     mo.stop(not ready)
     files, specimens, previews = load_metadata()
+    mo.stop(not {'Xenium-Rep1','Xenium-Rep2'}.issubset({p['label'] for p in previews}),
+            mo.md('Run `python download_cohort.py` again to add the multi-specimen patient, then rerun this cell.'))
     return files, previews
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo, previews):
     comparison_tissues = mo.ui.multiselect([p['label'] for p in previews],
         value=[p['label'] for p in previews],label="Tissue previews to compare")
     cohort_radius = mo.ui.slider(10,250,step=10,value=50,show_value=True,
-        label="Shared neighbourhood radius (source centroid units)",debounce=False)
-    cohort_marker = mo.ui.dropdown(['CD3e','CD68'],value='CD3e',label="Neighbour protein")
+        label="Radius in each source unit (see platform panels)",debounce=False)
+    cohort_marker = mo.ui.dropdown(['CD3e','CD68','transcript_counts'],value='transcript_counts',label="Neighbour measurement")
     cohort_threshold = mo.ui.slider(0,5000,step=100,value=500,show_value=True,
-        label="Marker-high threshold (raw intensity, illustrative)",debounce=False)
+        label="Measurement-high threshold (raw value, illustrative)",debounce=False)
     comparison_metric = mo.ui.dropdown(['n_neighbours','n_marker_high',
         'fraction_marker_high','mean_neighbour_marker','nearest_marker_high'],
         value='n_neighbours',label="Cell statistic to compare")
     mo.vstack([mo.md("""## Awkward cohort analysis · compare loaded tissues
 
-    All loaded cells become focal cells. A shared radius and raw-intensity threshold
-    apply to every selected preview. Marker-high is an illustrative intensity filter,
-    **not a T-cell/macrophage annotation**. Intensities are not calibrated across tissues.
+    All loaded cells become focal cells. The same numeric radius applies in each source's own units: Orion uses source
+    centroids; Xenium uses micrometres. Platforms are shown in separate panels;
+    **their numeric radii and neighbourhood counts are not physically comparable**.
+    Raw measurements are not cross-platform calibrated. CD3e/CD68 are available
+    only in Orion, total transcript counts only in Xenium; unmeasured modalities
+    stay missing rather than becoming zeros. Measurement-high is an illustrative
+    filter, **not a cell-type annotation**.
     These first-row previews are spatially biased and truncate neighbourhoods:
     comparisons demonstrate nested analysis, not biological cohort conclusions.
     """),comparison_tissues,mo.hstack([cohort_radius,cohort_marker,cohort_threshold]),comparison_metric])
@@ -101,13 +111,13 @@ def _(mo, previews):
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(load_preview, previews):
     measured_tissues = {p['label']:(p,load_preview(p)) for p in previews}
     return (measured_tissues,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     build_neighbourhood_cohort,
     cohort_radius,
@@ -121,13 +131,13 @@ def _(
     return (neighbourhood_cohort,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     analysed_cohort = analyse_cohort(neighbourhood_cohort,cohort_marker.value,cohort_threshold.value)
     return (analysed_cohort,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     ak,
     analysed_cohort,
@@ -150,12 +160,12 @@ def _(
               'their marker means/fractions and nearest distances remain missing.'),
         mo.ui.table(ak.to_dataframe(specimen_report).reset_index(drop=True),selection=None),
         mo.md('### Patient statistics\nEach specimen receives equal weight within its patient; '
-              'cells are not treated as independent patients. The two public previews currently '
-              'cover one specimen per patient, so these patient summaries equal their specimen summaries.'),
+              'cells are not treated as independent patients. Real specimen counts per patient are '
+              '1, 1, and 2 by default. The two Xenium replicates share one published patient/tissue block.'),
         mo.ui.table(ak.to_dataframe(patient_report).reset_index(drop=True),selection=None),
         mo.accordion({'Awkward operations driving the analysis':mo.md("""```python
     neighbours = cohort.specimens.focal_cells.neighbours
-    high = neighbours[neighbours[marker] >= threshold]
+    high = neighbours[ak.fill_none(neighbours[marker] >= threshold, False)]
     count = ak.num(neighbours, axis=-1)       # neighbours -> focal cells
     nearest = ak.min(high.distance, axis=-1, mask_identity=True)
     cell_mean = ak.mean(neighbours[marker], axis=-1, mask_identity=True)
@@ -168,7 +178,7 @@ def _(
     ])
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(files, mo):
     centres = sorted(files.HTAN_Center.dropna().unique())
     atlas = mo.ui.dropdown(centres, value='HTAN HMS', searchable=True, label='Atlas / centre')
@@ -176,7 +186,7 @@ def _(files, mo):
     return (atlas,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(atlas, files, mo, previews):
     atlas_files = files[files.HTAN_Center == atlas.value]
     _participants = sorted(atlas_files.participant_id.unique())
@@ -189,7 +199,7 @@ def _(atlas, files, mo, previews):
     return atlas_files, participant
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(ak, atlas_files, availability_plot, mo, nested_participant, participant):
     participant_files = atlas_files[atlas_files.participant_id == participant.value]
     hierarchy = nested_participant(atlas_files,participant.value)
@@ -205,7 +215,7 @@ def _(ak, atlas_files, availability_plot, mo, nested_participant, participant):
     return (participant_files,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo, participant_files, previews):
     _ids = sorted(participant_files.specimen_id.unique())
     _default = next((p['specimen_id'] for p in previews if p['specimen_id'] in _ids), _ids[0])
@@ -214,7 +224,7 @@ def _(mo, participant_files, previews):
     return (specimen,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo, participant_files, specimen):
     specimen_files = participant_files[participant_files.specimen_id == specimen.value].copy()
     specimen_files['download_metadata'] = specimen_files.entityId.map(lambda s:f'https://www.synapse.org/Synapse:{s}')
@@ -226,22 +236,27 @@ def _(mo, participant_files, specimen):
 
 
 @app.cell
-def _(mo, previews, specimen):
-    preview_info = next((p for p in previews if p['specimen_id'] == specimen.value),None)
-    mo.md('## Layer 2 · Matched tissue detail\n\n'+(
-        f"Verified mapping: **{preview_info['participant_id']} → {preview_info['specimen_id']} → "
-        f"{preview_info['file_id']}** ([source cell table]({preview_info['url']})).\n\n"
-        '**Partial preview:** first complete CSV rows within the first 1 MiB. '
-        'This is spatially biased, not a random sample or a complete tissue. '
-        'Neighbour counts include loaded cells only; preview edges truncate neighbourhoods. '
-        'No cell types are inferred from marker intensities.'
-        if preview_info else 'No cell-table preview is bundled for this specimen. '
-        'Its real assay metadata remain available above. To try the detail layer, '
-        'choose HTAN HMS → HTA7_926 → HTA7_926_8, or participant HTA7_927.'))
-    return (preview_info,)
+def _(mo, previews):
+    detail_source = mo.ui.dropdown([p['label'] for p in previews],value='Xenium-Rep1',
+        searchable=True,label="Tissue preview to inspect (independent of HTAN metadata browser)")
+    mo.vstack([mo.md('## Layer 2 · Real tissue detail'),detail_source])
+    return (detail_source,)
 
 
 @app.cell
+def _(detail_source, mo, previews):
+    preview_info = next(p for p in previews if p['label'] == detail_source.value)
+    _source_note = preview_info.get('grouping_note','Exact participant/specimen/file mapping from HTAN r7.')
+    mo.md(f"**{preview_info['participant_id']} → {preview_info['specimen_id']}** "
+          f"([source table]({preview_info['url']})).\n\n{_source_note}\n\n"
+          f"Coordinate units: **{preview_info.get('coordinate_unit','source units')}**. "
+          'First complete rows within the first 1 MiB of CSV. These are spatially biased '
+          'partial previews; neighbourhoods include loaded cells only. '
+          'RNA counts are not protein intensities, and missing modalities are not imputed.')
+    return (preview_info,)
+
+
+@app.cell(hide_code=True)
 def _(cohort_radius, comparison_tissues, load_preview, mo, preview_info):
     mo.stop(preview_info is None)
     mo.stop(preview_info['label'] not in comparison_tissues.value,
@@ -249,16 +264,17 @@ def _(cohort_radius, comparison_tissues, load_preview, mo, preview_info):
     cells = load_preview(preview_info)
     _ids = [str(v) for v in cells.CellID]
     focal_cell = mo.ui.dropdown(_ids,value=_ids[len(_ids)//2],searchable=True,label='Focal cell ID')
-    marker = mo.ui.dropdown(['CD3e','CD68','Pan-CK','CD45','Area','Eccentricity'],value='CD3e',label='Protein / morphology colour')
-    mo.vstack([mo.md(f'**{len(cells):,} measured cells loaded.** Protein intensities and morphology are measured '
-                      'on these cells. Coordinates retain source centroid units; no micrometre calibration is assumed. '
+    _markers = [m for m in ['transcript_counts','CD3e','CD68','Pan-CK','CD45','Area','nucleus_area','Eccentricity'] if m in cells]
+    marker = mo.ui.dropdown(_markers,value=_markers[0],label='Measured RNA / protein / morphology colour')
+    mo.vstack([mo.md(f'**{len(cells):,} measured cells loaded.** Available RNA/protein summaries and morphology are measured '
+                      'on these cells. Coordinate units follow the source note above; radii are not comparable across platforms. '
                       'Drag/scroll to zoom, pan with the toolbar, double-click to reset.'),
                mo.hstack([focal_cell,marker]),
                mo.md(f'Shared cohort radius: **{cohort_radius.value}**. Change it in the cohort controls above.')])
     return cells, focal_cell, marker
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(
     ak,
     analysed_cohort,
@@ -278,7 +294,7 @@ def _(
     mo.vstack([mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False}),
                mo.md(f'**Ragged neighbourhood:** `{ak.type(neighbours)}` · '
                      f'{int(ak.num(neighbours)[0])} loaded neighbours. '
-                     'Each record retains cell ID, distance, CD3e, CD68, and cell area.'),
+                     'Records retain cell ID, distance, area, and measured protein/RNA fields. Unmeasured fields remain missing.'),
                mo.ui.table(ak.to_dataframe(neighbours).reset_index(drop=True),selection=None)])
 
 

@@ -13,8 +13,8 @@ python download_cohort.py
 marimo edit cohort_browser_notebook.py
 ```
 
-The downloader fetches about 8 MB of metadata and partial cell tables, not the
-large whole-slide images. Downloads require no account. They are cached in the
+The downloader transfers about 22 MB in total and retains about 10 MB of
+metadata and partial cell tables, not the large whole-slide images. Downloads require no account. They are cached in the
 ignored `cohort-data/` directory and are not committed to this repository.
 
 ## Awkward is the analysis engine
@@ -30,7 +30,8 @@ one radius search independently per specimen. Awkward constructs typed neighbour
 records using `ak.zip` / `ak.unflatten`, assembles the patient/specimen hierarchy,
 and performs the analysis without padding or flattening tissue boundaries.
 
-Choose tissues, a shared radius, CD3e or CD68, a raw-intensity threshold, and the
+Choose tissues, a radius interpreted in each source's units, CD3e/CD68 or
+total transcript counts, a raw-value threshold, and the
 comparison statistic. Nested boolean filtering selects marker-high neighbours;
 `ak.num`, `ak.min`, and `ak.mean` calculate, for every focal cell:
 
@@ -47,9 +48,9 @@ flattened for display; record IDs and hierarchy are preserved throughout.
 Empty neighbourhoods have count zero and missing fractions, marker means, and
 nearest distances. Means omit missing values, not zero counts. Empty specimens
 retain their IDs and missing means. Patients average available specimen means;
-cells are never treated as independent patients. The current real previews cover
-one specimen per patient; multi-specimen patient weighting is checked separately
-with hand-calculated test fixtures.
+cells are never treated as independent patients. The real default previews cover
+three patient groups with 1, 1, and 2 specimens; the Xenium patient summary averages
+the two serial sections equally. Weighting is also checked with hand-calculated fixtures.
 
 The single-cell tissue inspector reads neighbour records from this same computed
 cohort, using the shared radius. It does not calculate a separate analysis.
@@ -123,3 +124,48 @@ not assumed to match.
 
 Dataset and snapshot terms remain those of their respective sources. The
 repository distributes demo code and download instructions, not the datasets.
+
+## Real multi-specimen patient (current default)
+
+The comparison now includes two **real Xenium serial sections** from the same
+FFPE breast-cancer block in Janesick et al., Sample #1. Their shared origin and
+serial-section replication are described in the
+[primary study](https://www.nature.com/articles/s41467-023-43458-x), particularly
+Figure 2 and the tissue-sectioning methods. They are not independent biopsies,
+separate patients, or artificially split pieces of one downloaded cell table.
+
+| Patient grouping | Assayed specimens | Loaded preview cells |
+|---|---|---|
+| HTA7_926 (HTAN) | CRC01 / HTA7_926_8 | 2,084 |
+| HTA7_927 (HTAN) | CRC02 / HTA7_927_9 | 2,099 |
+| Janesick2023-Sample1 (source-qualified demo ID) | Xenium Rep1 and Rep2 | 13,147 and 13,136 |
+
+The three patient groups have **[1, 1, 2] specimens**. Each specimen has its own
+naturally different number of measured cells, and each focal cell has a variable
+number of spatial neighbours. The source-qualified Xenium ID groups a published
+single-patient tissue block; it is not an HTAN identifier. No cross-study patient
+identity is inferred. The HTAN metadata browser remains separate, while the tissue
+inspector can select any of these four previews directly.
+
+Run `python download_cohort.py` again to add the new files to an existing cache.
+The downloader retrieves the two official 10x cell-summary files (about 14 MB
+compressed in total), validates pinned SHA-256 checksums, and retains complete
+rows within the first 1 MiB of each decompressed CSV. It does not fetch images,
+transcript molecule tables, gene matrices, or raw sequencing data. The retained
+previews remain spatially biased and incomplete.
+
+Xenium contributes measured **total transcript counts**, cell area, nuclear area,
+and centroids. It does not provide CD3e/CD68 protein measurements in these files.
+The optional protein/RNA fields remain missing where unmeasured, including
+marker-high counts and fractions. Missing modalities are never represented as
+zero signal. `transcript_counts` is a total RNA-detection summary, not expression
+of a particular gene or a cell-type label.
+
+**Units:** Xenium centroids are in micrometres; Orion retains source centroid
+units. The numeric radius is interpreted in each source's own units, and plots
+separate platforms into panels. Do not compare cross-platform neighbourhood counts
+as if the radii covered the same physical area. Patient summaries never combine
+these platforms within one patient. The example demonstrates nested representations,
+not a calibrated cross-platform biological comparison.
+
+The initial Orion previews and all original-demo files are retained.
