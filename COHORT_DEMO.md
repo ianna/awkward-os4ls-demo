@@ -169,3 +169,24 @@ these platforms within one patient. The example demonstrates nested representati
 not a calibrated cross-platform biological comparison.
 
 The initial Orion previews and all original-demo files are retained.
+
+## Clickable real hierarchy
+
+The notebook includes a diagram derived directly from the selected nested
+Awkward cohort. Patient nodes show specimen, focal-cell, and neighbour-membership
+totals; specimen nodes show cell/membership totals; focal-cell and neighbour-list
+nodes show the exact list length at the current radius.
+
+For readability, each specimen displays up to three **real** example focal cells:
+its first, the cell with the most neighbours, and its middle cell (deduplicated).
+Counts always cover all loaded cells, not just these example branches. A neighbour
+leaf summarises a list rather than drawing every member. Membership totals are
+not unique-cell counts: the same cell may appear in several neighbourhoods.
+
+Click a patient/specimen node to open its first loaded cell, or a focal-cell or
+neighbour-list node to inspect that exact cell. Selection updates the tissue
+selector, focal-cell selector, plot, and neighbour table directly below the diagram.
+The "Open the tissue view" link jumps to that section. Cell IDs are resolved with
+their specimen IDs, so repeating numeric IDs across tissues cannot mix records.
+The diagram scrolls horizontally on narrow screens instead of compressing labels.
+Python-backed click-through requires the live marimo app, not an exported HTML.

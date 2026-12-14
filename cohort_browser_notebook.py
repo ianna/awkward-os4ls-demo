@@ -8,6 +8,7 @@ app = marimo.App(width="full")
 def _():
     import marimo as mo
     import awkward as ak
+    from cohort_hierarchy import hierarchy_figure, resolve_hierarchy_selection
     from cohort_browser import (DATA, load_metadata, nested_participant,
                                 availability_plot, load_preview, tissue_plot,
                                 build_neighbourhood_cohort, analyse_cohort,
@@ -20,10 +21,12 @@ def _():
         availability_plot,
         build_neighbourhood_cohort,
         cohort_comparison_plot,
+        hierarchy_figure,
         load_metadata,
         load_preview,
         mo,
         nested_participant,
+        resolve_hierarchy_selection,
         specimen_statistics,
         tissue_plot,
     )
@@ -137,6 +140,105 @@ def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     return (analysed_cohort,)
 
 
+@app.cell
+def _(analysed_cohort, hierarchy_figure, mo, previews):
+    _figure,hierarchy_node_data = hierarchy_figure(analysed_cohort,previews)
+    hierarchy_chart = mo.ui.plotly(_figure,config={'displayModeBar':False,'displaylogo':False,'responsive':False})
+    mo.vstack([mo.md("""## Explore the real hierarchy
+
+    **Click a node to select its tissue and focal cell in the tissue view.**
+    Patient/specimen nodes open their first loaded cell; cell and neighbour-list
+    nodes open that exact focal cell. Counts use the full selected Awkward array.
+    For readability, each specimen displays up to three real example focal cells
+    (first, most neighbours, middle). Neighbour leaves show list sizes, not invented
+    or duplicated cell nodes. Membership totals can count the same cell in several
+    neighbourhoods. Empty lists remain visible as zero-neighbour leaves.
+    """),hierarchy_chart]).style({'overflow-x':'auto'})
+    return hierarchy_chart, hierarchy_node_data
+
+
+@app.cell
+def _(hierarchy_chart, hierarchy_node_data, mo, resolve_hierarchy_selection):
+    hierarchy_target = resolve_hierarchy_selection(hierarchy_chart.value,hierarchy_node_data)
+    mo.md((f"Selected **{hierarchy_target['preview_label']} / cell {hierarchy_target['cell_id']}**. "
+           if hierarchy_target else 'Click a hierarchy node to choose a tissue and cell. ')
+          + '[Open the tissue view ↓](#layer-2-real-tissue-detail)')
+    return (hierarchy_target,)
+
+
+@app.cell
+def _(hierarchy_target, mo, previews):
+    _default = hierarchy_target['preview_label'] if hierarchy_target else 'Xenium-Rep1'
+    detail_source = mo.ui.dropdown([p['label'] for p in previews],value=_default,
+        searchable=True,label="Tissue preview to inspect (independent of HTAN metadata browser)")
+    mo.vstack([mo.Html('<div id="cohort-tissue-view"></div>'),mo.md('## Layer 2 · Real tissue detail'),detail_source])
+    return (detail_source,)
+
+
+@app.cell
+def _(detail_source, mo, previews):
+    preview_info = next(p for p in previews if p['label'] == detail_source.value)
+    _source_note = preview_info.get('grouping_note','Exact participant/specimen/file mapping from HTAN r7.')
+    mo.md(f"**{preview_info['participant_id']} → {preview_info['specimen_id']}** "
+          f"([source table]({preview_info['url']})).\n\n{_source_note}\n\n"
+          f"Coordinate units: **{preview_info.get('coordinate_unit','source units')}**. "
+          'First complete rows within the first 1 MiB of CSV. These are spatially biased '
+          'partial previews; neighbourhoods include loaded cells only. '
+          'RNA counts are not protein intensities, and missing modalities are not imputed.')
+    return (preview_info,)
+
+
+@app.cell(hide_code=True)
+def _(
+    cohort_radius,
+    comparison_tissues,
+    hierarchy_target,
+    load_preview,
+    mo,
+    preview_info,
+):
+    mo.stop(preview_info is None)
+    mo.stop(preview_info['label'] not in comparison_tissues.value,
+            mo.md('Select this tissue in the comparison above to inspect its nested records.'))
+    cells = load_preview(preview_info)
+    _ids = [str(v) for v in cells.CellID]
+    _clicked = str(hierarchy_target['cell_id']) if hierarchy_target and hierarchy_target['preview_label'] == preview_info['label'] else None
+    _default_cell = _clicked if _clicked in _ids else _ids[len(_ids)//2]
+    focal_cell = mo.ui.dropdown(_ids,value=_default_cell,searchable=True,label='Focal cell ID')
+    _markers = [m for m in ['transcript_counts','CD3e','CD68','Pan-CK','CD45','Area','nucleus_area','Eccentricity'] if m in cells]
+    marker = mo.ui.dropdown(_markers,value=_markers[0],label='Measured RNA / protein / morphology colour')
+    mo.vstack([mo.md(f'**{len(cells):,} measured cells loaded.** Available RNA/protein summaries and morphology are measured '
+                      'on these cells. Coordinate units follow the source note above; radii are not comparable across platforms. '
+                      'Drag/scroll to zoom, pan with the toolbar, double-click to reset.'),
+               mo.hstack([focal_cell,marker]),
+               mo.md(f'Shared cohort radius: **{cohort_radius.value}**. Change it in the cohort controls above.')])
+    return cells, focal_cell, marker
+
+
+@app.cell(hide_code=True)
+def _(
+    ak,
+    analysed_cohort,
+    cells,
+    cohort_radius,
+    focal_cell,
+    marker,
+    mo,
+    preview_info,
+    tissue_plot,
+):
+    _patient = analysed_cohort[analysed_cohort.patient_id == preview_info['participant_id']][0]
+    _specimen = _patient.specimens[_patient.specimens.specimen_id == preview_info['specimen_id']][0]
+    _focal = _specimen.focal_cells[_specimen.focal_cells.cell_id == int(focal_cell.value)][0]
+    detail_figure,neighbours=tissue_plot(cells,int(focal_cell.value),cohort_radius.value,marker.value,
+                                        cohort_neighbours=_focal.neighbours)
+    mo.vstack([mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False}),
+               mo.md(f'**Ragged neighbourhood:** `{ak.type(neighbours)}` · '
+                     f'{int(ak.num(neighbours)[0])} loaded neighbours. '
+                     'Records retain cell ID, distance, area, and measured protein/RNA fields. Unmeasured fields remain missing.'),
+               mo.ui.table(ak.to_dataframe(neighbours).reset_index(drop=True),selection=None)])
+
+
 @app.cell(hide_code=True)
 def _(
     ak,
@@ -235,67 +337,6 @@ def _(mo, participant_files, specimen):
                             'HTAN_Originating_Biospecimen_ID','Biospecimen_Path','download_metadata']],selection=None)])
 
 
-@app.cell
-def _(mo, previews):
-    detail_source = mo.ui.dropdown([p['label'] for p in previews],value='Xenium-Rep1',
-        searchable=True,label="Tissue preview to inspect (independent of HTAN metadata browser)")
-    mo.vstack([mo.md('## Layer 2 · Real tissue detail'),detail_source])
-    return (detail_source,)
-
-
-@app.cell
-def _(detail_source, mo, previews):
-    preview_info = next(p for p in previews if p['label'] == detail_source.value)
-    _source_note = preview_info.get('grouping_note','Exact participant/specimen/file mapping from HTAN r7.')
-    mo.md(f"**{preview_info['participant_id']} → {preview_info['specimen_id']}** "
-          f"([source table]({preview_info['url']})).\n\n{_source_note}\n\n"
-          f"Coordinate units: **{preview_info.get('coordinate_unit','source units')}**. "
-          'First complete rows within the first 1 MiB of CSV. These are spatially biased '
-          'partial previews; neighbourhoods include loaded cells only. '
-          'RNA counts are not protein intensities, and missing modalities are not imputed.')
-    return (preview_info,)
-
-
-@app.cell(hide_code=True)
-def _(cohort_radius, comparison_tissues, load_preview, mo, preview_info):
-    mo.stop(preview_info is None)
-    mo.stop(preview_info['label'] not in comparison_tissues.value,
-            mo.md('Select this tissue in the comparison above to inspect its nested records.'))
-    cells = load_preview(preview_info)
-    _ids = [str(v) for v in cells.CellID]
-    focal_cell = mo.ui.dropdown(_ids,value=_ids[len(_ids)//2],searchable=True,label='Focal cell ID')
-    _markers = [m for m in ['transcript_counts','CD3e','CD68','Pan-CK','CD45','Area','nucleus_area','Eccentricity'] if m in cells]
-    marker = mo.ui.dropdown(_markers,value=_markers[0],label='Measured RNA / protein / morphology colour')
-    mo.vstack([mo.md(f'**{len(cells):,} measured cells loaded.** Available RNA/protein summaries and morphology are measured '
-                      'on these cells. Coordinate units follow the source note above; radii are not comparable across platforms. '
-                      'Drag/scroll to zoom, pan with the toolbar, double-click to reset.'),
-               mo.hstack([focal_cell,marker]),
-               mo.md(f'Shared cohort radius: **{cohort_radius.value}**. Change it in the cohort controls above.')])
-    return cells, focal_cell, marker
-
-
-@app.cell(hide_code=True)
-def _(
-    ak,
-    analysed_cohort,
-    cells,
-    cohort_radius,
-    focal_cell,
-    marker,
-    mo,
-    preview_info,
-    tissue_plot,
-):
-    _patient = analysed_cohort[analysed_cohort.patient_id == preview_info['participant_id']][0]
-    _specimen = _patient.specimens[_patient.specimens.specimen_id == preview_info['specimen_id']][0]
-    _focal = _specimen.focal_cells[_specimen.focal_cells.cell_id == int(focal_cell.value)][0]
-    detail_figure,neighbours=tissue_plot(cells,int(focal_cell.value),cohort_radius.value,marker.value,
-                                        cohort_neighbours=_focal.neighbours)
-    mo.vstack([mo.ui.plotly(detail_figure,config={'scrollZoom':True,'displaylogo':False}),
-               mo.md(f'**Ragged neighbourhood:** `{ak.type(neighbours)}` · '
-                     f'{int(ak.num(neighbours)[0])} loaded neighbours. '
-                     'Records retain cell ID, distance, area, and measured protein/RNA fields. Unmeasured fields remain missing.'),
-               mo.ui.table(ak.to_dataframe(neighbours).reset_index(drop=True),selection=None)])
 
 
 if __name__ == "__main__":

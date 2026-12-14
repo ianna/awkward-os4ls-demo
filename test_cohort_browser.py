@@ -97,5 +97,33 @@ class MixedModalityTests(unittest.TestCase):
 
 
 
+class HierarchyDiagramTests(unittest.TestCase):
+    def test_full_counts_and_specimen_scoped_navigation(self):
+        from cohort_browser import build_neighbourhood_cohort,analyse_cohort
+        from cohort_hierarchy import hierarchy_figure,resolve_hierarchy_selection
+        t=NestedCohortTests.tissue
+        tissues=[t('P1','S1',[1,2,3],[0.,1.,100.],[1.,9.,1.]),
+                 t('P1','S2',[1,2],[0.,1.],[8.,2.]),
+                 t('P2','S3',[1],[0.],[9.])]
+        previews=[{'specimen_id':info['specimen_id'],'label':info['specimen_id']} for info,_ in tissues]
+        cohort=analyse_cohort(build_neighbourhood_cohort(tissues,2))
+        fig,nodes=hierarchy_figure(cohort,previews)
+        patients=[n for n in nodes if n['kind']=='patient']
+        self.assertEqual([(n['n_specimens'],n['n_cells'],n['n_neighbours']) for n in patients],[(2,5,4),(1,1,0)])
+        targets=[n for n in nodes if n['kind']=='focal cell' and n['cell_id']==1]
+        self.assertEqual({n['specimen_id'] for n in targets},{'S1','S2','S3'})
+        for target in targets:
+            index=nodes.index(target)
+            self.assertEqual(resolve_hierarchy_selection([{'curveNumber':1,'pointIndex':index}],nodes),target)
+            self.assertEqual(resolve_hierarchy_selection([{'customdata':target['node_id']}],nodes),target)
+        self.assertIsNone(resolve_hierarchy_selection([{'curveNumber':0,'pointIndex':1}],nodes))
+        self.assertIsNone(resolve_hierarchy_selection([{'customdata':'unknown'}],nodes))
+        self.assertIn('lines',fig.data[1].mode)  # marimo's adapter routes line clicks
+        self.assertTrue(any(n['kind']=='neighbours' and n['n_neighbours']==0 for n in nodes))
+        lookup={n['node_id'] for n in nodes}
+        self.assertEqual(len(lookup),len(nodes))
+
+
+
 if __name__=='__main__':
     unittest.main()
