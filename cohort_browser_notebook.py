@@ -43,9 +43,23 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md("""
-    # From tissue to multimodal cohorts
+    # Awkward Array: from tissue to multimodal cohorts
 
-    A separate two-layer demo using **real HTAN release-7 lineage metadata** and
+    A cohort is naturally nested: **patients → specimens → focal cells → neighbours**.
+    Patients contribute different numbers of specimens, specimens contain different
+    numbers of measured cells, and every cell has its own variable-length neighbour
+    list. A single rectangular array would need padding or lose those boundaries.
+    [Awkward Array](https://awkward-array.org/) keeps the lists and named record
+    fields together, so filtering and reductions can follow the biological levels.
+
+    This demo makes that structure executable. Inspect real list lengths, filter
+    neighbours by a measured signal, then reduce from neighbours to cells, specimens,
+    and patients. Missing measurements remain missing; cells with no neighbours
+    keep an empty list. The hierarchy and tissue plots browse the same nested
+    records used by the analysis. SciPy finds spatial neighbours; Awkward builds,
+    filters, and reduces the resulting relationships without padding.
+
+    **Data and scope.** A separate two-layer demo using **real HTAN release-7 lineage metadata** and
     matched **Orion colorectal cancer cell-table previews**, plus two real Xenium
     serial sections from Janesick et al. Sample #1 (one patient/tissue block). The original
     `spatial_biology_notebook.py` is unchanged.
@@ -146,6 +160,91 @@ def _(
 def _(analyse_cohort, cohort_marker, cohort_threshold, neighbourhood_cohort):
     analysed_cohort = analyse_cohort(neighbourhood_cohort,cohort_marker.value,cohort_threshold.value)
     return (analysed_cohort,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md("""
+    ## 1 · Inspect the variable lengths at each level
+
+    Construction uses `ak.zip` for records and `ak.unflatten` for variable-length
+    lists. `ak.num` counts a chosen list axis without flattening the hierarchy.
+    Here axis 1 counts specimens per patient; axis 2 counts cells per specimen.
+    The last axis of the neighbour array counts neighbours per focal cell.
+    Change the tissue selection or radius above to update these results.
+    """)
+
+
+@app.cell
+def _(ak, mo, neighbourhood_cohort):
+    specimens_per_patient = ak.num(neighbourhood_cohort.specimens, axis=1)
+    cells_per_specimen = ak.num(neighbourhood_cohort.specimens.focal_cells, axis=2)
+    cohort_neighbour_lists = neighbourhood_cohort.specimens.focal_cells.neighbours
+    neighbours_per_cell = ak.num(cohort_neighbour_lists, axis=-1)
+    mo.vstack([
+        mo.md(f"**Actual Awkward type:** `{ak.type(neighbourhood_cohort)}`"),
+        mo.json({
+            'patients': ak.to_list(neighbourhood_cohort.patient_id),
+            'specimens per patient': ak.to_list(specimens_per_patient),
+            'focal cells per specimen (grouped by patient)': ak.to_list(cells_per_specimen),
+            'neighbours of first three cells per specimen': ak.to_list(neighbours_per_cell[:, :, :3]),
+        }),
+    ])
+    return cohort_neighbour_lists, neighbours_per_cell
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md("""
+    ## 2 · Filter inside every cell's neighbour list
+
+    The following code applies the selected measurement and threshold to all
+    neighbour lists at once. `ak.fill_none(..., False)` excludes unmeasured values
+    from the filter without turning them into measured zeros. The patient,
+    specimen, and focal-cell lists retain their positions, even when no neighbours
+    pass. `ak.min` returns `None` for an empty passing list.
+    These are illustrative measurement filters, not inferred cell types.
+    """)
+
+
+@app.cell
+def _(ak, cohort_marker, cohort_neighbour_lists, cohort_threshold, mo):
+    passing_neighbours = cohort_neighbour_lists[
+        ak.fill_none(cohort_neighbour_lists[cohort_marker.value] >= cohort_threshold.value, False)
+    ]
+    nearest_passing = ak.min(passing_neighbours.distance, axis=-1, mask_identity=True)
+    mo.json({
+        'preview': 'first three focal cells per specimen; grouped by patient',
+        'passing neighbour counts': ak.to_list(ak.num(passing_neighbours, axis=-1)[:, :, :3]),
+        'nearest passing distance (source units)': ak.to_list(nearest_passing[:, :, :3]),
+    })
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md("""
+    ## 3 · Reduce one biological level at a time
+
+    First average neighbour counts across focal cells within each specimen, then
+    average those specimen means within each patient. Each specimen gets equal
+    weight in its patient, rather than giving larger specimens more influence.
+    The code keeps patient boundaries throughout; only the final display is a table.
+    These counts describe bounded previews, not complete tissues. Numeric counts
+    across platforms are not biological comparisons because spatial units differ.
+    """)
+
+
+@app.cell
+def _(ak, mo, neighbours_per_cell, neighbourhood_cohort):
+    specimen_mean_count = ak.mean(neighbours_per_cell, axis=-1, mask_identity=True)
+    patient_mean_count = ak.mean(specimen_mean_count, axis=-1, mask_identity=True)
+    mo.ui.table({
+        'patient': ak.to_list(neighbourhood_cohort.patient_id),
+        'specimen means': ak.to_list(specimen_mean_count),
+        'equal-specimen patient mean': ak.to_list(patient_mean_count),
+    }, selection=None)
+    return
 
 
 @app.cell(hide_code=True)

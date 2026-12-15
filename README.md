@@ -102,6 +102,11 @@ Rerun `python download_cohort.py` to update an existing cache. RNA and protein
 modalities remain explicit; platform plots are separate because coordinate units
 and signals differ. Details and source evidence are in [COHORT_DEMO.md](COHORT_DEMO.md).
 
+The cohort notebook opens with a live Awkward walkthrough: inspect list lengths,
+filter nested neighbours with missing measurements, and reduce cell counts into
+specimen and equally weighted patient summaries. Examples update with the tissue
+selection, radius, and threshold.
+
 The cohort hierarchy is expandable down to individual neighbour records, with
 per-branch paging, focal-cell ID search, and two-way tissue selection. Clicking a
 tissue cell expands its hierarchy branch, opens the correct page, and highlights
