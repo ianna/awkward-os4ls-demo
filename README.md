@@ -17,6 +17,11 @@ python download_imc.py
 marimo edit spatial_biology_notebook.py
 ```
 
+The notebook opens with why variable-length biological relationships fit Awkward
+Array, then runs visible, reactive examples of `ak.zip` / `ak.unflatten`, array
+types, `ak.num`, nested filtering, `ak.min`, and `ak.combinations` on real cell
+neighbourhoods.
+
 The notebook includes:
 
 - Searchable tumour-cell selectors for two neighbourhoods and an immune-pair view.
